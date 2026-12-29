@@ -16,8 +16,8 @@ import com.example.data.model.ThemeMode
 import com.example.data.preferences.SettingsRepository
 import com.example.data.preferences.SonoraSettings
 import com.example.data.repository.YouTubeMusicRepository
-import com.example.player.EngineCallbacks
 import com.example.player.PlaybackBridge
+import com.example.player.QueueController
 import com.example.player.YouTubePlayerEngine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -131,15 +131,6 @@ class SonoraViewModel(
   val snackbarMessage: StateFlow<SnackbarMessage?> = _snackbarMessage.asStateFlow()
   private var snackbarSequence = 0L
 
-  /**
-   * Indices played before the current one within the same queue, most recent
-   * last. Lets skipPrevious in shuffle return to the track that actually
-   * played before instead of the sequential neighbour. Cleared whenever the
-   * queue identity changes (new queue, removal, related expansion).
-   */
-  private val shuffleHistory = ArrayDeque<Int>()
-
-  private var consecutiveRestrictedErrors = 0
   private var exploreJob: Job? = null
   private var searchJob: Job? = null
   private var lyricsJob: Job? = null
@@ -150,76 +141,54 @@ class SonoraViewModel(
   val lyricsState: StateFlow<LyricsUiState> = _lyricsState.asStateFlow()
 
   /**
-   * Engine owned by PlaybackService via PlaybackBridge (Fase 2B). The UI
-   * registers callbacks and drives loading/queue; the service owns the
-   * session, notification and background lifetime.
+   * Engine owned by PlaybackService via PlaybackBridge (Fase 2B), exposed
+   * for the WebView stage host. Queue, loading and playback state belong to
+   * [queueController] since Fase 2C; this ViewModel sends commands and
+   * merges its state with UI-local flags (expanded, video mode).
    */
   val playerEngine: YouTubePlayerEngine = PlaybackBridge.engine(appContext)
+
+  private val queueController: QueueController = PlaybackBridge.queueController(appContext)
 
   private var controllerFuture: ListenableFuture<MediaController>? = null
 
   init {
-    PlaybackBridge.onSkipNext = { skipNext() }
-    PlaybackBridge.onSkipPrevious = { skipPrevious() }
-    playerEngine.callbacks =
-      EngineCallbacks(
-        onReadyChanged = { ready -> _playerState.update { it.copy(isEngineReady = ready) } },
-      onPlaybackStateChanged = { playing, buffering ->
-        if (playing) consecutiveRestrictedErrors = 0
-        _playerState.update { it.copy(isPlaying = playing, isBuffering = buffering) }
-      },
-      onProgressChanged = { current, duration ->
-        _playerState.update { state ->
-          val effectiveDuration =
-            if (duration > 0L) duration else state.currentTrack?.durationSeconds ?: 0L
-          state.copy(positionSeconds = current, durationSeconds = effectiveDuration)
+    queueController.onMessage = { showMessage(it) }
+    // Quality for loads comes from settings; keep the controller in sync
+    // without reloading on the initial emission.
+    viewModelScope.launch {
+      settingsState.collect { queueController.quality = it.audioQuality }
+    }
+    // Merge queue/playback state owned by the service side into UI state.
+    var lastVideoId: String? = null
+    viewModelScope.launch {
+      queueController.state.collect { queue ->
+        if (queue.currentTrack?.videoId != lastVideoId) {
+          lastVideoId = queue.currentTrack?.videoId
+          // Lyrics are fetched on demand when the panel opens, not on every
+          // play: title/artist only leave the device if the user asks.
+          lyricsJob?.cancel()
+          _lyricsState.value = LyricsUiState.Idle
         }
-      },
-      onTrackEnded = { handleTrackEnded() },
-      onPlaybackConfirmed = { videoId, cacheableUrl, headers, isHls, isOfflineHit ->
-        _playerState.update { it.copy(isOfflineCachePlayback = isOfflineHit) }
-        val track =
-          _playerState.value.currentTrack?.takeIf { it.videoId == videoId }
-            ?: _playerState.value.queue.firstOrNull { it.videoId == videoId }
-        if (track != null) {
-          audioCacheManager.recordPlaybackAndCacheIfEligible(
-            track = track,
-            streamUrl = cacheableUrl,
-            headers = headers,
-            isHls = isHls,
+        _playerState.update { ui ->
+          ui.copy(
+            currentTrack = queue.currentTrack,
+            queue = queue.queue,
+            currentIndex = queue.currentIndex,
+            isPlaying = queue.isPlaying,
+            isBuffering = queue.isBuffering,
+            isEngineReady = queue.isEngineReady,
+            isOfflineCachePlayback = queue.isOfflineCachePlayback,
+            positionSeconds = queue.positionSeconds,
+            durationSeconds = queue.durationSeconds,
+            shuffleEnabled = queue.shuffleEnabled,
+            repeatMode = queue.repeatMode,
+            isWebStageActive = queue.isWebStageActive,
+            playerError = queue.playerError,
           )
         }
-        // Prefetch the next track in queue so skipNext is instantaneous.
-        // Skipped in shuffle: the next track is not known yet, so resolving
-        // the sequential neighbour would spend data on a guess.
-        val state = _playerState.value
-        val nextTrack =
-          if (state.shuffleEnabled) null else state.queue.getOrNull(state.currentIndex + 1)
-        if (nextTrack != null) {
-          playerEngine.prefetchNextTrack(nextTrack.videoId, settingsState.value.audioQuality)
-        }
-      },
-      onPlaybackError = { msg, isEmbedRestricted ->
-        val state = _playerState.value
-        val canAutoAdvance =
-          isEmbedRestricted &&
-            consecutiveRestrictedErrors < 2 &&
-            (state.currentIndex + 1 < state.queue.size ||
-              (state.shuffleEnabled && state.queue.size > 1))
-        if (canAutoAdvance) {
-          consecutiveRestrictedErrors++
-          showMessage("Pista no disponible; pasando a la siguiente…")
-          skipNext()
-        } else {
-          _playerState.update {
-            it.copy(isPlaying = false, isBuffering = false, playerError = msg)
-          }
-        }
-      },
-        onWebStageActiveChanged = { active ->
-          _playerState.update { it.copy(isWebStageActive = active) }
-        },
-      )
+      }
+    }
     connectMediaController()
     loadGenre(DEFAULT_GENRES.first())
   }
@@ -227,8 +196,8 @@ class SonoraViewModel(
   /**
    * Binds to PlaybackService through a MediaController. The controller is
    * what lets Media3 start the service, post the media notification and
-   * promote it to foreground when playback begins. Transport state still
-   * reaches the UI through EngineCallbacks.
+   * promote it to foreground when playback begins. Transport state reaches
+   * the UI through the QueueController state flow.
    */
   private fun connectMediaController() {
     PlaybackBridge.startService(appContext)
@@ -251,7 +220,7 @@ class SonoraViewModel(
   fun setAudioQuality(quality: AudioQuality) {
     viewModelScope.launch {
       settingsRepo.setAudioQuality(quality)
-      playerEngine.updateQuality(quality, _playerState.value.positionSeconds)
+      queueController.updateQuality(quality)
       showMessage("Calidad ajustada a: ${quality.label}")
     }
   }
@@ -349,114 +318,23 @@ class SonoraViewModel(
   }
 
   fun playTrack(track: MusicTrack, queueTracks: List<MusicTrack> = emptyList()) {
-    consecutiveRestrictedErrors = 0
-    shuffleHistory.clear()
-    // Dedupe by videoId: with duplicates every lookup resolves to the first
-    // index, so tapping the second copy would play (and highlight) the first.
-    val effectiveQueue =
-      dedupeQueueByVideoId(
-        when {
-          queueTracks.isNotEmpty() -> {
-            if (queueTracks.any { it.videoId == track.videoId }) queueTracks
-            else listOf(track) + queueTracks
-          }
-          else -> listOf(track)
-        }
-      )
-    val idx = effectiveQueue.indexOfFirst { it.videoId == track.videoId }.coerceAtLeast(0)
-    startPlaybackAt(effectiveQueue, idx)
-
-    if (effectiveQueue.size == 1 && audioCacheManager.getOfflineFile(track.videoId) == null) {
+    val wantsRelated = queueController.playTrack(track, queueTracks)
+    if (wantsRelated) {
+      // Related expansion needs the repository, which stays UI-side; the
+      // queue itself already lives in the service and never waits on this.
       viewModelScope.launch {
         youtubeRepo.getRelatedTracks(track.videoId).onSuccess { related ->
-          if (related.isNotEmpty()) {
-            _playerState.update { state ->
-              if (state.currentTrack?.videoId == track.videoId && state.queue.size <= 1) {
-                shuffleHistory.clear()
-                state.copy(
-                  queue = dedupeQueueByVideoId(listOf(track) + related),
-                  currentIndex = 0,
-                )
-              } else {
-                state
-              }
-            }
-          }
+          queueController.expandWithRelated(track, related)
         }
       }
     }
   }
 
-  fun playQueueIndex(index: Int) {
-    consecutiveRestrictedErrors = 0
-    val state = _playerState.value
-    val q = state.queue
-    if (index in q.indices) {
-      if (index != state.currentIndex) pushShuffleHistory(state.currentIndex)
-      startPlaybackAt(q, index)
-    }
-  }
+  fun playQueueIndex(index: Int) = queueController.playQueueIndex(index)
 
-  private fun pushShuffleHistory(index: Int) {
-    if (index < 0) return
-    shuffleHistory.addLast(index)
-    while (shuffleHistory.size > MAX_SHUFFLE_HISTORY) shuffleHistory.removeFirst()
-  }
+  fun addToQueue(track: MusicTrack) = queueController.addToQueue(track)
 
-  fun addToQueue(track: MusicTrack) {
-    val state = _playerState.value
-    if (state.currentTrack == null) {
-      playTrack(track)
-      return
-    }
-    if (state.queue.any { it.videoId == track.videoId }) {
-      showMessage("Ya está en la cola de reproducción.")
-      return
-    }
-    _playerState.update { it.copy(queue = it.queue + track) }
-    showMessage("En cola temporal: ${track.title}")
-  }
-
-  fun removeFromQueue(index: Int) {
-    val state = _playerState.value
-    if (index !in state.queue.indices || index == state.currentIndex) return
-    shuffleHistory.clear()
-    val newQueue = state.queue.toMutableList().apply { removeAt(index) }
-    val newIndex = if (index < state.currentIndex) state.currentIndex - 1 else state.currentIndex
-    _playerState.update { it.copy(queue = newQueue, currentIndex = newIndex) }
-  }
-
-  private fun startPlaybackAt(queue: List<MusicTrack>, index: Int) {
-    val track = queue.getOrNull(index) ?: return
-    val isOffline = audioCacheManager.getOfflineFile(track.videoId) != null
-    _playerState.update {
-      it.copy(
-        currentTrack = track,
-        queue = queue,
-        currentIndex = index,
-        isBuffering = !isOffline,
-        isPlaying = false,
-        isOfflineCachePlayback = isOffline,
-        positionSeconds = 0L,
-        durationSeconds = track.durationSeconds,
-        playerError = null,
-      )
-    }
-    // Lyrics are fetched on demand when the panel opens, not on every
-    // play: title/artist only leave the device if the user asks for them.
-    lyricsJob?.cancel()
-    _lyricsState.value = LyricsUiState.Idle
-    PlaybackBridge.startService(appContext)
-    playerEngine.loadTrack(
-      videoId = track.videoId,
-      videoMode = _playerState.value.isVideoMode,
-      quality = settingsState.value.audioQuality,
-      startAtSeconds = 0L,
-      title = track.title,
-      artist = track.artist,
-      artworkUrl = track.highResThumbnailUrl,
-    )
-  }
+  fun removeFromQueue(index: Int) = queueController.removeFromQueue(index)
 
   /**
    * Fetches synced lyrics for [track] without blocking playback. A new
@@ -501,104 +379,21 @@ class SonoraViewModel(
     if (!alreadyForTrack) loadLyrics(track)
   }
 
-  fun togglePlayPause() {
-    val state = _playerState.value
-    if (state.currentTrack == null) return
-    // Not optimistic: isPlaying only changes when the engine confirms the
-    // new state through onPlaybackStateChanged. Painting "playing" before
-    // the player actually starts hid buffering and failed resumes.
-    if (state.isPlaying) {
-      playerEngine.pause()
-    } else {
-      _playerState.update { it.copy(playerError = null) }
-      playerEngine.play()
-    }
-  }
+  fun togglePlayPause() = queueController.togglePlayPause()
 
-  fun seekTo(seconds: Long) {
-    _playerState.update { it.copy(positionSeconds = seconds) }
-    playerEngine.seekTo(seconds)
-  }
+  fun seekTo(seconds: Long) = queueController.seekTo(seconds)
 
-  fun skipNext() {
-    val state = _playerState.value
-    if (state.queue.isEmpty()) return
-    val nextIndex =
-      when {
-        state.shuffleEnabled && state.queue.size > 1 ->
-          nextShuffleIndex(
-            queueSize = state.queue.size,
-            currentIndex = state.currentIndex,
-            previousIndex = shuffleHistory.lastOrNull(),
-          ) ?: return
-        state.currentIndex + 1 < state.queue.size -> state.currentIndex + 1
-        state.repeatMode == RepeatMode.ALL -> 0
-        else -> return
-      }
-    if (nextIndex != state.currentIndex) pushShuffleHistory(state.currentIndex)
-    startPlaybackAt(state.queue, nextIndex)
-  }
+  fun skipNext() = queueController.skipNext()
 
-  fun skipPrevious() {
-    val state = _playerState.value
-    if (state.queue.isEmpty()) return
-    if (state.positionSeconds > 4L) {
-      seekTo(0L)
-      return
-    }
-    // In shuffle, "previous" is the track that actually played before,
-    // not the sequential neighbour in the list.
-    if (state.shuffleEnabled && shuffleHistory.isNotEmpty()) {
-      val historyIndex = shuffleHistory.removeLast()
-      if (historyIndex in state.queue.indices && historyIndex != state.currentIndex) {
-        startPlaybackAt(state.queue, historyIndex)
-        return
-      }
-    }
-    val prevIndex =
-      previousSequentialIndex(
-        queueSize = state.queue.size,
-        currentIndex = state.currentIndex,
-        repeatAll = state.repeatMode == RepeatMode.ALL,
-      )
-    startPlaybackAt(state.queue, prevIndex)
-  }
+  fun skipPrevious() = queueController.skipPrevious()
 
-  private fun handleTrackEnded() {
-    val state = _playerState.value
-    if (state.repeatMode == RepeatMode.ONE && state.currentTrack != null) {
-      seekTo(0L)
-      playerEngine.play()
-      return
-    }
-    skipNext()
-  }
+  fun toggleShuffle() = queueController.toggleShuffle()
 
-  fun toggleShuffle() {
-    _playerState.update { it.copy(shuffleEnabled = !it.shuffleEnabled) }
-    if (!_playerState.value.shuffleEnabled) shuffleHistory.clear()
-  }
-
-  fun cycleRepeatMode() {
-    _playerState.update { state ->
-      val next =
-        when (state.repeatMode) {
-          RepeatMode.OFF -> RepeatMode.ALL
-          RepeatMode.ALL -> RepeatMode.ONE
-          RepeatMode.ONE -> RepeatMode.OFF
-        }
-      state.copy(repeatMode = next)
-    }
-  }
+  fun cycleRepeatMode() = queueController.cycleRepeatMode()
 
   fun setVideoMode(enabled: Boolean) {
-    val curPos = _playerState.value.positionSeconds
-    _playerState.update { it.copy(isVideoMode = enabled, playerError = null) }
-    playerEngine.setVideoMode(
-      videoMode = enabled,
-      currentPositionSec = curPos,
-      quality = settingsState.value.audioQuality,
-    )
+    _playerState.update { it.copy(isVideoMode = enabled) }
+    queueController.setVideoMode(enabled)
   }
 
   fun setPlayerExpanded(expanded: Boolean) {
@@ -614,18 +409,12 @@ class SonoraViewModel(
   }
 
   override fun onCleared() {
-    // The engine belongs to PlaybackService now: unregister UI callbacks and
-    // release the controller, but never destroy the player here or
-    // background playback would die with the UI.
-    playerEngine.callbacks = EngineCallbacks()
-    PlaybackBridge.onSkipNext = null
-    PlaybackBridge.onSkipPrevious = null
+    // Engine and queue belong to PlaybackService: drop only the UI message
+    // sink and the controller binding. Clearing engine callbacks or the
+    // queue here would kill background playback with the UI (Fase 2C).
+    queueController.onMessage = null
     controllerFuture?.let { MediaController.releaseFuture(it) }
     controllerFuture = null
     super.onCleared()
-  }
-
-  private companion object {
-    const val MAX_SHUFFLE_HISTORY = 100
   }
 }

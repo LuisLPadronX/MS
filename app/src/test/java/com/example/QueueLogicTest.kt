@@ -1,11 +1,13 @@
 package com.example
 
 import com.example.data.model.MusicTrack
+import com.example.ui.canAdvanceQueue
 import com.example.ui.dedupeQueueByVideoId
 import com.example.ui.nextShuffleIndex
 import com.example.ui.previousSequentialIndex
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -61,5 +63,15 @@ class QueueLogicTest {
     assertEquals(0, previousSequentialIndex(queueSize = 5, currentIndex = 0, repeatAll = false))
     assertEquals(4, previousSequentialIndex(queueSize = 5, currentIndex = 0, repeatAll = true))
     assertEquals(0, previousSequentialIndex(queueSize = 0, currentIndex = -1, repeatAll = true))
+  }
+
+  @Test
+  fun canAdvanceQueue_matchesSkipNextReach() {
+    assertFalse(canAdvanceQueue(0, -1, shuffleEnabled = false, repeatAll = true))
+    assertTrue(canAdvanceQueue(5, 2, shuffleEnabled = false, repeatAll = false))
+    assertFalse(canAdvanceQueue(5, 4, shuffleEnabled = false, repeatAll = false))
+    assertTrue(canAdvanceQueue(5, 4, shuffleEnabled = false, repeatAll = true))
+    assertTrue(canAdvanceQueue(5, 4, shuffleEnabled = true, repeatAll = false))
+    assertFalse(canAdvanceQueue(1, 0, shuffleEnabled = true, repeatAll = true))
   }
 }
