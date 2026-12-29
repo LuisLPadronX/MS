@@ -45,6 +45,7 @@ import com.example.ui.components.LiquidGlassNavRail
 import com.example.ui.components.LiquidGlassSnackbar
 import com.example.ui.components.MiniPlayerBar
 import com.example.ui.components.PersistentYouTubeStageHost
+import com.example.ui.components.rememberArtworkTint
 import com.example.ui.screens.CacheScreen
 import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.SearchScreen
@@ -69,6 +70,9 @@ fun SonoraAppRoot(viewModel: SonoraViewModel) {
   val searchState by viewModel.searchState.collectAsStateWithLifecycle()
   val playerState by viewModel.playerState.collectAsStateWithLifecycle()
   val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+
+  // One extraction per track, shared by backdrop, mini-player and deck.
+  val artworkTint = rememberArtworkTint(playerState.currentTrack?.highResThumbnailUrl)
 
   var selectedTab by remember { mutableStateOf(SonoraTab.EXPLORE) }
   val snackbarHostState = remember { SnackbarHostState() }
@@ -99,7 +103,10 @@ fun SonoraAppRoot(viewModel: SonoraViewModel) {
     val useNavRail = maxWidth >= 600.dp
 
     Box(modifier = Modifier.fillMaxSize()) {
-      LiquidGlassBackdrop(artworkUrl = playerState.currentTrack?.highResThumbnailUrl)
+      LiquidGlassBackdrop(
+        artworkUrl = playerState.currentTrack?.highResThumbnailUrl,
+        tint = artworkTint,
+      )
 
       Scaffold(
         containerColor = Color.Transparent,
@@ -118,6 +125,8 @@ fun SonoraAppRoot(viewModel: SonoraViewModel) {
                   onExpand = { viewModel.setPlayerExpanded(true) },
                   onTogglePlayPause = viewModel::togglePlayPause,
                   onSkipNext = viewModel::skipNext,
+                  onSkipPrevious = viewModel::skipPrevious,
+                  tint = artworkTint,
                 )
               }
               LiquidGlassNavBar(
@@ -133,6 +142,8 @@ fun SonoraAppRoot(viewModel: SonoraViewModel) {
                 onExpand = { viewModel.setPlayerExpanded(true) },
                 onTogglePlayPause = viewModel::togglePlayPause,
                 onSkipNext = viewModel::skipNext,
+                onSkipPrevious = viewModel::skipPrevious,
+                tint = artworkTint,
               )
             }
           }
@@ -213,6 +224,7 @@ fun SonoraAppRoot(viewModel: SonoraViewModel) {
         onVideoModeChanged = viewModel::setVideoMode,
         onSelectQueueIndex = viewModel::playQueueIndex,
         onRemoveQueueIndex = viewModel::removeFromQueue,
+        tint = artworkTint,
       )
     }
   }

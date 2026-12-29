@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -80,6 +81,11 @@ import coil.compose.AsyncImage
  * full-screen layer, crossfaded on track change). Glass surfaces themselves
  * are translucent fills with specular borders, so lists never pay per-item
  * blur.
+ *
+ * Fase 3B: surfaces accept an artwork [tint] (see ArtworkTint.kt) that colors
+ * the fill, sheen, edge refraction and shadow; null keeps the monochrome
+ * palette. Refraction is faked with layered gradients (top specular edge,
+ * side light falloff, bottom tint glow), never with per-surface RenderEffect.
  */
 object LiquidGlassTokens {
   val radiusSmall = 14.dp
@@ -119,12 +125,24 @@ fun isGlassDarkMode(): Boolean =
 fun LiquidGlassBackdrop(
   artworkUrl: String?,
   modifier: Modifier = Modifier,
+  tint: Color? = null,
 ) {
   val scheme = MaterialTheme.colorScheme
   val isDark = scheme.background.luminance() < 0.5f
-  val primaryOrb = scheme.primary.copy(alpha = if (isDark) 0.22f else 0.16f)
-  val tertiaryOrb = scheme.tertiary.copy(alpha = if (isDark) 0.18f else 0.14f)
-  val secondaryOrb = scheme.secondary.copy(alpha = if (isDark) 0.15f else 0.12f)
+  val animatedTint by
+    animateColorAsState(
+      targetValue = tint ?: Color.Transparent,
+      animationSpec = tween(durationMillis = 550),
+      label = "backdrop_tint",
+    )
+  val hasTint = tint != null
+  val primaryBase = if (hasTint) animatedTint else scheme.primary
+  val tertiaryBase = if (hasTint) lerp(animatedTint, scheme.tertiary, 0.45f) else scheme.tertiary
+  val secondaryBase =
+    if (hasTint) lerp(animatedTint, scheme.secondary, 0.55f) else scheme.secondary
+  val primaryOrb = primaryBase.copy(alpha = if (isDark) 0.30f else 0.20f)
+  val tertiaryOrb = tertiaryBase.copy(alpha = if (isDark) 0.24f else 0.17f)
+  val secondaryOrb = secondaryBase.copy(alpha = if (isDark) 0.20f else 0.14f)
 
   Box(modifier = modifier.fillMaxSize().background(scheme.background)) {
     Canvas(modifier = Modifier.fillMaxSize()) {
@@ -217,6 +235,7 @@ fun LiquidGlassSurface(
   enabled: Boolean = true,
   selected: Boolean = highlighted,
   onClick: (() -> Unit)? = null,
+  tint: Color? = null,
   content: @Composable BoxScope.() -> Unit,
 ) {
   val scheme = MaterialTheme.colorScheme
@@ -244,13 +263,32 @@ fun LiquidGlassSurface(
         GlassEmphasis.Regular -> if (isDark) 0.44f else 0.64f
         GlassEmphasis.Prominent -> if (isDark) 0.58f else 0.78f
       }
-  val targetFill =
+  val animatedTint by
+    animateColorAsState(
+      targetValue = tint ?: Color.Transparent,
+      animationSpec = tween(durationMillis = 550),
+      label = "glass_tint",
+    )
+  val hasTint = tint != null
+  val neutralFill =
     when {
       highlighted ->
         scheme.primaryContainer.copy(
           alpha = if (glassAlpha != null) baseAlpha else (baseAlpha + 0.08f).coerceAtMost(0.88f)
         )
       else -> scheme.surfaceContainerHigh.copy(alpha = baseAlpha)
+    }
+  // The artwork tint dyes the glass itself, stronger when highlighted, but
+  // never enough to fight the text sitting on it.
+  val targetFill =
+    if (hasTint) {
+      lerp(
+        neutralFill,
+        animatedTint.copy(alpha = neutralFill.alpha),
+        if (highlighted) 0.22f else 0.14f,
+      )
+    } else {
+      neutralFill
     }
   val animatedFill by
     animateColorAsState(
@@ -269,10 +307,16 @@ fun LiquidGlassSurface(
     when {
       focused -> scheme.primary.copy(alpha = 0.65f)
       highlighted -> scheme.primary.copy(alpha = 0.45f)
+      hasTint -> animatedTint.copy(alpha = if (isDark) 0.42f else 0.38f)
       else -> scheme.outlineVariant.copy(alpha = if (isDark) 0.30f else 0.48f)
     }
   val sheenStart =
     if (isDark) Color.White.copy(alpha = 0.11f) else Color.White.copy(alpha = 0.42f)
+  val sheenEnd =
+    if (hasTint) animatedTint.copy(alpha = 0.16f) else scheme.primary.copy(alpha = 0.04f)
+  val refractionEdge =
+    if (hasTint) animatedTint.copy(alpha = if (isDark) 0.20f else 0.16f)
+    else Color.White.copy(alpha = if (isDark) 0.06f else 0.18f)
 
   val clickModifier =
     if (onClick != null) {
@@ -297,7 +341,9 @@ fun LiquidGlassSurface(
         shape = shape,
         clip = false,
         ambientColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.18f),
-        spotColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.18f),
+        spotColor =
+          if (hasTint) animatedTint.copy(alpha = if (isDark) 0.45f else 0.28f)
+          else Color.Black.copy(alpha = if (isDark) 0.55f else 0.18f),
       )
     } else {
       Modifier
@@ -314,9 +360,34 @@ fun LiquidGlassSurface(
         .then(shadowModifier)
         .clip(shape)
         .background(animatedFill)
+        // Diagonal specular sheen, dyed by the artwork tint at the far corner.
         .background(
           Brush.linearGradient(
-            colors = listOf(sheenStart, Color.Transparent, scheme.primary.copy(alpha = 0.04f))
+            colors = listOf(sheenStart, Color.Transparent, Color.Transparent, sheenEnd)
+          )
+        )
+        // Edge refraction: light catches the top rim and the side walls and
+        // pools as tint glow along the bottom, like a thick glass slab.
+        .background(
+          Brush.verticalGradient(
+            colorStops =
+              arrayOf(
+                0f to Color.White.copy(alpha = if (isDark) 0.14f else 0.34f),
+                0.16f to Color.Transparent,
+                0.82f to Color.Transparent,
+                1f to refractionEdge,
+              )
+          )
+        )
+        .background(
+          Brush.horizontalGradient(
+            colorStops =
+              arrayOf(
+                0f to refractionEdge,
+                0.07f to Color.Transparent,
+                0.93f to Color.Transparent,
+                1f to refractionEdge,
+              )
           )
         )
         .border(
@@ -575,11 +646,12 @@ fun LiquidGlassSnackbar(
 
 /** Slider colors matched to the glass deck it sits on. */
 @Composable
-fun liquidGlassSliderColors(): SliderColors {
+fun liquidGlassSliderColors(tint: Color? = null): SliderColors {
   val scheme = MaterialTheme.colorScheme
+  val accent = tint ?: scheme.primary
   return SliderDefaults.colors(
-    thumbColor = scheme.primary,
-    activeTrackColor = scheme.primary,
+    thumbColor = accent,
+    activeTrackColor = accent,
     inactiveTrackColor = scheme.surfaceContainerHighest.copy(alpha = 0.55f),
     disabledThumbColor = scheme.onSurface.copy(alpha = 0.38f),
     disabledActiveTrackColor = scheme.onSurface.copy(alpha = 0.38f),
