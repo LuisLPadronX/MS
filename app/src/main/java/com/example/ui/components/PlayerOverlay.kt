@@ -12,8 +12,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,21 +50,17 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -112,6 +106,7 @@ fun MiniPlayerBar(
   LiquidGlassSurface(
     shape = RoundedCornerShape(22.dp),
     highlighted = state.isPlaying,
+    emphasis = GlassEmphasis.Prominent,
     glassAlpha = 0.62f,
     onClick = onExpand,
     modifier =
@@ -150,9 +145,12 @@ fun MiniPlayerBar(
             overflow = TextOverflow.Ellipsis,
           )
         }
-        IconButton(
+        LiquidGlassCircleButton(
           onClick = onTogglePlayPause,
-          modifier = Modifier.minimumInteractiveComponentSize().testTag("mini_play_pause"),
+          contentDescription = if (state.isPlaying) "Pausar" else "Reproducir",
+          size = 48.dp,
+          highlighted = state.isPlaying,
+          modifier = Modifier.testTag("mini_play_pause"),
         ) {
           if (state.isBuffering) {
             CircularProgressIndicator(
@@ -163,21 +161,17 @@ fun MiniPlayerBar(
           } else {
             Icon(
               imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-              contentDescription = if (state.isPlaying) "Pausar" else "Reproducir",
+              contentDescription = null,
               tint = MaterialTheme.colorScheme.onSurface,
             )
           }
         }
-        IconButton(
+        LiquidGlassIconButton(
           onClick = onSkipNext,
-          modifier = Modifier.minimumInteractiveComponentSize().testTag("mini_skip_next"),
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.SkipNext,
-            contentDescription = "Siguiente",
-            tint = MaterialTheme.colorScheme.onSurface,
-          )
-        }
+          icon = Icons.Rounded.SkipNext,
+          contentDescription = "Siguiente",
+          modifier = Modifier.testTag("mini_skip_next"),
+        )
       }
       LinearProgressIndicator(
         progress = { progress },
@@ -191,7 +185,7 @@ fun MiniPlayerBar(
 
 /**
  * Mounts ONE persistent AndroidView(WebView) in the root Box (kept >= 320x180dp) so YouTube
- * playback never resets or gets throttled, paired with a Liquid Glass Material You overlay.
+ * playback never resets or gets throttled, paired with the Liquid Glass overlay (the only visual engine).
  */
 @Composable
 fun PersistentYouTubeStageHost(
@@ -434,7 +428,7 @@ fun PersistentYouTubeStageHost(
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.weight(1f),
               )
-              TextButton(onClick = onSkipNext) { Text("Siguiente") }
+              LiquidGlassTextButton(label = "Siguiente", onClick = onSkipNext)
             }
           }
         }
@@ -442,6 +436,7 @@ fun PersistentYouTubeStageHost(
         // Track Info + Glass Transport Deck
         LiquidGlassSurface(
           shape = RoundedCornerShape(28.dp),
+          emphasis = GlassEmphasis.Prominent,
           glassAlpha = 0.52f,
           modifier = Modifier.fillMaxWidth(),
         ) {
@@ -481,12 +476,7 @@ fun PersistentYouTubeStageHost(
                 isScrubbing = false
               },
               valueRange = 0f..maxSec,
-              colors =
-                SliderDefaults.colors(
-                  thumbColor = MaterialTheme.colorScheme.primary,
-                  activeTrackColor = MaterialTheme.colorScheme.primary,
-                  inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f),
-                ),
+              colors = liquidGlassSliderColors(),
               modifier = Modifier.fillMaxWidth(),
             )
 
@@ -513,37 +503,28 @@ fun PersistentYouTubeStageHost(
               verticalAlignment = Alignment.CenterVertically,
               modifier = Modifier.fillMaxWidth(),
             ) {
-              IconButton(
+              LiquidGlassIconButton(
                 onClick = onToggleShuffle,
-                modifier = Modifier.minimumInteractiveComponentSize(),
-              ) {
-                Icon(
-                  imageVector = Icons.Rounded.Shuffle,
-                  contentDescription = "Aleatorio",
-                  tint =
-                    if (state.shuffleEnabled) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
-              IconButton(
+                icon = Icons.Rounded.Shuffle,
+                contentDescription = "Aleatorio",
+                highlighted = state.shuffleEnabled,
+                tint =
+                  if (state.shuffleEnabled) MaterialTheme.colorScheme.primary
+                  else MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              LiquidGlassIconButton(
                 onClick = onSkipPrevious,
-                modifier = Modifier.size(54.dp),
-              ) {
-                Icon(
-                  imageVector = Icons.Rounded.SkipPrevious,
-                  contentDescription = "Anterior",
-                  tint = MaterialTheme.colorScheme.onSurface,
-                  modifier = Modifier.size(32.dp),
-                )
-              }
-              Box(
-                contentAlignment = Alignment.Center,
-                modifier =
-                  Modifier.size(68.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
-                    .clickable(onClick = onTogglePlayPause)
-                    .testTag("full_player_play_pause"),
+                icon = Icons.Rounded.SkipPrevious,
+                contentDescription = "Anterior",
+                size = 54.dp,
+                iconSize = 32.dp,
+              )
+              LiquidGlassCircleButton(
+                onClick = onTogglePlayPause,
+                contentDescription = if (state.isPlaying) "Pausar" else "Reproducir",
+                size = 68.dp,
+                filled = true,
+                modifier = Modifier.testTag("full_player_play_pause"),
               ) {
                 if (state.isBuffering) {
                   CircularProgressIndicator(
@@ -555,37 +536,30 @@ fun PersistentYouTubeStageHost(
                   Icon(
                     imageVector =
                       if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (state.isPlaying) "Pausar" else "Reproducir",
+                    contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(36.dp),
                   )
                 }
               }
-              IconButton(
+              LiquidGlassIconButton(
                 onClick = onSkipNext,
-                modifier = Modifier.size(54.dp),
-              ) {
-                Icon(
-                  imageVector = Icons.Rounded.SkipNext,
-                  contentDescription = "Siguiente",
-                  tint = MaterialTheme.colorScheme.onSurface,
-                  modifier = Modifier.size(32.dp),
-                )
-              }
-              IconButton(
+                icon = Icons.Rounded.SkipNext,
+                contentDescription = "Siguiente",
+                size = 54.dp,
+                iconSize = 32.dp,
+              )
+              LiquidGlassIconButton(
                 onClick = onCycleRepeat,
-                modifier = Modifier.minimumInteractiveComponentSize(),
-              ) {
-                Icon(
-                  imageVector =
-                    if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne
-                    else Icons.Rounded.Repeat,
-                  contentDescription = "Repetir",
-                  tint =
-                    if (state.repeatMode != RepeatMode.OFF) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
+                icon =
+                  if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne
+                  else Icons.Rounded.Repeat,
+                contentDescription = "Repetir",
+                highlighted = state.repeatMode != RepeatMode.OFF,
+                tint =
+                  if (state.repeatMode != RepeatMode.OFF) MaterialTheme.colorScheme.primary
+                  else MaterialTheme.colorScheme.onSurfaceVariant,
+              )
             }
           }
         }
@@ -618,7 +592,7 @@ private fun QueueBottomSheet(
 ) {
   ModalBottomSheet(
     onDismissRequest = onDismiss,
-    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    containerColor = liquidGlassMenuContainerColor(),
   ) {
     Column(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)
@@ -674,16 +648,13 @@ private fun QueueBottomSheet(
                 )
               }
               if (!active) {
-                IconButton(
+                LiquidGlassIconButton(
                   onClick = { onRemoveIndex(idx) },
-                  modifier = Modifier.minimumInteractiveComponentSize(),
-                ) {
-                  Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Quitar de la cola",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                }
+                  icon = Icons.Rounded.Close,
+                  contentDescription = "Quitar de la cola",
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  size = 44.dp,
+                )
               }
             }
           }

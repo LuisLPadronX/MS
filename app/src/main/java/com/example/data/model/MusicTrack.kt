@@ -31,7 +31,7 @@ enum class AudioQuality(val label: String, val subtitle: String, val maxBitrateB
 }
 
 enum class ThemeMode(val label: String) {
-  SYSTEM("Automático (Material You)"),
+  SYSTEM("Automático"),
   DARK("Oscuro"),
   LIGHT("Claro"),
 }

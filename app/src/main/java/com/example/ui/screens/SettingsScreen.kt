@@ -143,7 +143,7 @@ fun SettingsScreen(
       }
     }
 
-    // Material You Theme Mode Section
+    // Liquid Glass appearance section (the only visual engine)
     item {
       LiquidGlassSurface(
         shape = RoundedCornerShape(24.dp),
@@ -158,14 +158,14 @@ fun SettingsScreen(
             )
             Spacer(modifier = Modifier.width(10.dp))
             Text(
-              text = "Apariencia monocromática",
+              text = "Apariencia Liquid Glass",
               style = MaterialTheme.typography.titleLarge,
               color = MaterialTheme.colorScheme.onSurface,
             )
           }
           Spacer(modifier = Modifier.height(6.dp))
           Text(
-            text = "Interfaz minimalista en blanco y negro con superficies Liquid Glass de bajo consumo.",
+            text = "Un solo motor visual: cristal monocromático sobre el aura de la carátula, en claro, oscuro o automático.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )

@@ -28,15 +28,13 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -141,31 +139,28 @@ fun TrackRowCard(
         }
       }
 
-      IconButton(
+      LiquidGlassIconButton(
         onClick = onAddToQueue,
-        modifier = Modifier.minimumInteractiveComponentSize().testTag("queue_add_${track.videoId}"),
-      ) {
-        Icon(
-          imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-          contentDescription = "Agregar a la cola",
-          tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
+        icon = Icons.AutoMirrored.Rounded.QueueMusic,
+        contentDescription = "Agregar a la cola",
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        size = 44.dp,
+        modifier = Modifier.testTag("queue_add_${track.videoId}"),
+      )
 
       Box {
-        IconButton(
+        LiquidGlassIconButton(
           onClick = { menuExpanded = true },
-          modifier = Modifier.minimumInteractiveComponentSize(),
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.MoreVert,
-            contentDescription = "Más opciones",
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
+          icon = Icons.Rounded.MoreVert,
+          contentDescription = "Más opciones",
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          size = 44.dp,
+        )
         DropdownMenu(
           expanded = menuExpanded,
           onDismissRequest = { menuExpanded = false },
+          containerColor = liquidGlassMenuContainerColor(),
+          shadowElevation = 12.dp,
         ) {
           DropdownMenuItem(
             text = { Text("Reproducir ahora") },
