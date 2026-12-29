@@ -5,6 +5,7 @@ import com.example.data.lyrics.cleanTrackTitle
 import com.example.data.lyrics.currentLyricIndex
 import com.example.data.lyrics.parseLrc
 import com.example.data.lyrics.parsePlainLyrics
+import com.example.data.lyrics.sungCharCount
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -74,5 +75,33 @@ class LrcParserTest {
     assertEquals("Someone", cleanArtistName("Someone - Topic"))
     assertEquals("Someone", cleanArtistName("SomeoneVEVO"))
     assertEquals("Someone", cleanArtistName(" Someone "))
+  }
+
+  @Test
+  fun parseLrc_readsEnhancedWordTags() {
+    val line = parseLrc("[00:10.00]<00:10.00>Hello <00:10.50>brave <00:11.00>world").single()
+    assertEquals("Hello brave world", line.text)
+    assertEquals(listOf(10_000L, 10_500L, 11_000L), line.words.map { it.timeMs })
+    assertEquals(listOf("Hello", "brave", "world"), line.words.map { it.text })
+  }
+
+  @Test
+  fun sungCharCount_followsRealWordTiming() {
+    val line = parseLrc("[00:10.00]<00:10.00>Hello <00:10.50>brave <00:11.00>world").single()
+    assertEquals(0, sungCharCount(line, 12_000L, 10_000L))
+    assertEquals(5, sungCharCount(line, 12_000L, 10_500L))
+    assertTrue(sungCharCount(line, 12_000L, 10_750L) in 6..11)
+    assertEquals(line.text.length, sungCharCount(line, 12_000L, 12_000L))
+  }
+
+  @Test
+  fun sungCharCount_interpolatesWithoutWordTiming() {
+    val line = parseLrc("[00:10.00] one two three").single()
+    assertEquals(0, sungCharCount(line, 14_000L, 10_000L))
+    val mid = sungCharCount(line, 14_000L, 12_000L)
+    assertTrue(mid in 1 until line.text.length)
+    assertEquals(line.text.length, sungCharCount(line, 14_000L, 14_000L))
+    // A long gap to the next line is capped, not crawled across.
+    assertEquals(line.text.length, sungCharCount(line, 600_000L, 23_000L))
   }
 }

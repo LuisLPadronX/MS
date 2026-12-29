@@ -473,6 +473,7 @@ fun PersistentYouTubeStageHost(
               LyricsPanel(
                 state = lyricsState,
                 positionSeconds = state.positionSeconds,
+                isPlaying = state.isPlaying,
                 tint = tint,
                 onSeekTo = onSeekTo,
                 onRetry = onRetryLyrics,
