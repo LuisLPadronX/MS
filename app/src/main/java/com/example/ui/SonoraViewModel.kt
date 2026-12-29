@@ -17,7 +17,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 enum class RepeatMode {
@@ -101,6 +103,8 @@ class SonoraViewModel(
   val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
   private var consecutiveRestrictedErrors = 0
+  private var exploreJob: Job? = null
+  private var searchJob: Job? = null
 
   val playerEngine: YouTubePlayerEngine =
     YouTubePlayerEngine(
@@ -186,10 +190,13 @@ class SonoraViewModel(
 
   private fun loadGenre(genre: MusicGenre) {
     _exploreState.update { it.copy(selectedGenre = genre, isLoading = true, error = null) }
-    viewModelScope.launch {
-      youtubeRepo
-        .searchTracks(genre.query)
-        .onSuccess { tracks ->
+    exploreJob?.cancel()
+    exploreJob =
+      viewModelScope.launch {
+        youtubeRepo
+          .searchTracks(genre.query)
+          .onSuccess { tracks ->
+            if (!isActive) return@onSuccess
           _exploreState.update {
             it.copy(isLoading = false, tracks = tracks, error = null)
           }
@@ -227,12 +234,15 @@ class SonoraViewModel(
         sessionQueries = updatedSession,
       )
     }
-    viewModelScope.launch {
-      youtubeRepo
-        .searchTracks(q)
-        .onSuccess { tracks ->
-          _searchState.update { it.copy(isLoading = false, results = tracks, error = null) }
-        }
+    searchJob?.cancel()
+    searchJob =
+      viewModelScope.launch {
+        youtubeRepo
+          .searchTracks(q)
+          .onSuccess { tracks ->
+            if (!isActive) return@onSuccess
+            _searchState.update { it.copy(isLoading = false, results = tracks, error = null) }
+          }
         .onFailure { err ->
           _searchState.update {
             it.copy(
