@@ -3,8 +3,10 @@ package com.example
 import com.example.data.model.AudioQuality
 import com.example.data.model.ThemeMode
 import com.example.data.repository.YouTubeMusicRepository
+import com.example.player.YouTubePlayerEngine
 import com.example.player.YouTubeStreamExtractor
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -56,5 +58,16 @@ class ExampleUnitTest {
     assertEquals(3, ops.size)
     // "abcdefgh" -> Swap(3): "dbcaefgh" -> Splice(2): "caefgh" -> Reverse: "hgfeac"
     assertEquals("hgfeac", extractor.applyCipherOps("abcdefgh", ops))
+  }
+
+  @Test
+  fun isAllowedWebHost_acceptsRealHostsAndRejectsLookAlikes() {
+    assertTrue(YouTubePlayerEngine.isAllowedWebHost("m.youtube.com"))
+    assertTrue(YouTubePlayerEngine.isAllowedWebHost("youtube.com"))
+    assertTrue(YouTubePlayerEngine.isAllowedWebHost("i.ytimg.com"))
+    assertFalse(YouTubePlayerEngine.isAllowedWebHost("fakeyoutube.com"))
+    assertFalse(YouTubePlayerEngine.isAllowedWebHost("youtube.com.evil.example"))
+    assertFalse(YouTubePlayerEngine.isAllowedWebHost("google.com"))
+    assertFalse(YouTubePlayerEngine.isAllowedWebHost(""))
   }
 }
