@@ -57,6 +57,7 @@ fun SettingsScreen(
   onEqBandGain: (Int, Int) -> Unit,
   onCrossfadeSeconds: (Int) -> Unit,
   bottomContentPadding: PaddingValues,
+  onDownloadsWifiOnly: (Boolean) -> Unit = {},
 ) {
   LazyColumn(
     contentPadding =
@@ -330,6 +331,48 @@ fun SettingsScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
+        }
+      }
+    }
+
+    // Explicit offline downloads
+    item {
+      LiquidGlassSurface(
+        shape = RoundedCornerShape(24.dp),
+        glassAlpha = 0.50f,
+        modifier = Modifier.fillMaxWidth().testTag("downloads_settings_card"),
+      ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+          Text(
+            text = "Descargas sin conexión",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Spacer(modifier = Modifier.height(6.dp))
+          Text(
+            text =
+              "Las pistas descargadas quedan en el almacenamiento privado de la app " +
+                "y suenan sin red. Con Wi-Fi obligatorio, una descarga en datos móviles " +
+                "espera en vez de gastar tu plan.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Spacer(modifier = Modifier.height(12.dp))
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            LiquidGlassChip(
+              label = "Solo con Wi-Fi",
+              selected = settings.downloadsWifiOnly,
+              onClick = { onDownloadsWifiOnly(true) },
+            )
+            LiquidGlassChip(
+              label = "Cualquier red",
+              selected = !settings.downloadsWifiOnly,
+              onClick = { onDownloadsWifiOnly(false) },
+            )
+          }
         }
       }
     }

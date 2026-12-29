@@ -26,6 +26,8 @@ data class SonoraSettings(
   val eqGainsMb: List<Int> = emptyList(),
   /** Natural-end crossfade length; 0 = off (default). */
   val crossfadeSeconds: Int = 0,
+  /** Explicit downloads wait for an unmetered connection when true. */
+  val downloadsWifiOnly: Boolean = false,
 )
 
 /**
@@ -39,6 +41,7 @@ class SettingsRepository(private val context: Context) {
   private val eqPresetKey = stringPreferencesKey("eq_preset")
   private val eqGainsKey = stringPreferencesKey("eq_gains_mb")
   private val crossfadeKey = intPreferencesKey("crossfade_seconds")
+  private val downloadsWifiOnlyKey = booleanPreferencesKey("downloads_wifi_only")
 
   val settingsFlow: Flow<SonoraSettings> =
     context.sonoraSettingsDataStore.data.map { prefs ->
@@ -59,6 +62,7 @@ class SettingsRepository(private val context: Context) {
             ?.mapNotNull { it.trim().toIntOrNull() }
             ?: emptyList(),
         crossfadeSeconds = (prefs[crossfadeKey] ?: 0).coerceIn(0, 12),
+        downloadsWifiOnly = prefs[downloadsWifiOnlyKey] ?: false,
       )
     }
 
@@ -91,6 +95,12 @@ class SettingsRepository(private val context: Context) {
   suspend fun setCrossfadeSeconds(seconds: Int) {
     context.sonoraSettingsDataStore.edit { prefs ->
       prefs[crossfadeKey] = seconds.coerceIn(0, 12)
+    }
+  }
+
+  suspend fun setDownloadsWifiOnly(enabled: Boolean) {
+    context.sonoraSettingsDataStore.edit { prefs ->
+      prefs[downloadsWifiOnlyKey] = enabled
     }
   }
 }

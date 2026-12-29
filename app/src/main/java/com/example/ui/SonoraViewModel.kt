@@ -10,6 +10,8 @@ import com.example.data.cache.AudioCacheManager
 import com.example.data.lyrics.LyricsDoc
 import com.example.data.lyrics.LyricsRepository
 import com.example.data.cache.CachedTrackEntry
+import com.example.data.downloads.DownloadEntry
+import com.example.data.downloads.DownloadManager
 import com.example.data.model.AudioQuality
 import com.example.data.model.MusicTrack
 import com.example.data.model.ThemeMode
@@ -121,6 +123,10 @@ class SonoraViewModel(
 
   val cachedTracksState: StateFlow<List<CachedTrackEntry>> = audioCacheManager.cachedTracks
 
+  private val downloadManager: DownloadManager = PlaybackBridge.downloadManager(appContext)
+
+  val downloadsState: StateFlow<List<DownloadEntry>> = downloadManager.downloads
+
   private val _exploreState = MutableStateFlow(ExploreUiState())
   val exploreState: StateFlow<ExploreUiState> = _exploreState.asStateFlow()
 
@@ -166,6 +172,8 @@ class SonoraViewModel(
       settingsState.collect { settings ->
         queueController.quality = settings.audioQuality
         queueController.crossfadeSeconds = settings.crossfadeSeconds
+        downloadManager.quality = settings.audioQuality
+        downloadManager.wifiOnly = settings.downloadsWifiOnly
         applyAudioFx(settings)
       }
     }
@@ -359,6 +367,39 @@ class SonoraViewModel(
 
   fun clearSessionQueries() {
     _searchState.update { it.copy(sessionQueries = emptyList()) }
+  }
+
+  fun downloadTrack(track: MusicTrack) {
+    if (downloadManager.isDownloaded(track.videoId)) {
+      showMessage("Ya está descargada: ${track.title}")
+      return
+    }
+    downloadManager.enqueue(track)
+    showMessage("Descargando: ${track.title}")
+  }
+
+  /** Downloads a whole list (current queue, genre or search results). */
+  fun downloadTracks(tracks: List<MusicTrack>) {
+    val pending = tracks.filterNot { downloadManager.isDownloaded(it.videoId) }
+    if (pending.isEmpty()) {
+      showMessage("Todo eso ya está descargado.")
+      return
+    }
+    downloadManager.enqueueAll(pending)
+    showMessage("Descargando ${pending.size} pistas…")
+  }
+
+  fun cancelDownload(videoId: String) = downloadManager.cancel(videoId)
+
+  fun retryDownload(videoId: String) = downloadManager.retry(videoId)
+
+  fun removeDownload(videoId: String) {
+    downloadManager.remove(videoId)
+    showMessage("Descarga eliminada")
+  }
+
+  fun setDownloadsWifiOnly(enabled: Boolean) {
+    viewModelScope.launch { settingsRepo.setDownloadsWifiOnly(enabled) }
   }
 
   fun removeCachedTrack(videoId: String) {
