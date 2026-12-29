@@ -14,20 +14,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.OfflineBolt
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,7 +39,10 @@ import com.example.data.cache.CachedTrackEntry
 import com.example.data.model.MusicTrack
 import com.example.ui.PlayerUiState
 import com.example.ui.components.EqualizerPulseBars
+import com.example.ui.components.LiquidGlassButton
+import com.example.ui.components.LiquidGlassIconButton
 import com.example.ui.components.LiquidGlassSurface
+import com.example.ui.components.LiquidGlassTextButton
 
 @Composable
 fun CacheScreen(
@@ -90,12 +87,11 @@ fun CacheScreen(
           )
         }
         if (cachedEntries.isNotEmpty()) {
-          TextButton(
+          LiquidGlassTextButton(
+            label = "Vaciar",
             onClick = onClearAllCache,
             modifier = Modifier.testTag("clear_cache_button"),
-          ) {
-            Text("Vaciar")
-          }
+          )
         }
       }
     }
@@ -133,27 +129,16 @@ fun CacheScreen(
           )
           if (cachedEntries.isNotEmpty()) {
             Spacer(modifier = Modifier.height(12.dp))
-            Button(
+            LiquidGlassButton(
+              label = "Reproducir caché",
+              leadingIcon = Icons.Rounded.PlayArrow,
+              prominent = true,
               onClick = {
-                val first = cacheTracks.firstOrNull() ?: return@Button
+                val first = cacheTracks.firstOrNull() ?: return@LiquidGlassButton
                 onPlayTrack(first, cacheTracks)
               },
-              shape = CircleShape,
-              colors =
-                ButtonDefaults.buttonColors(
-                  containerColor = MaterialTheme.colorScheme.primary,
-                  contentColor = MaterialTheme.colorScheme.onPrimary,
-                ),
               modifier = Modifier.testTag("play_all_cache_button"),
-            ) {
-              Icon(
-                imageVector = Icons.Rounded.PlayArrow,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-              )
-              Spacer(modifier = Modifier.width(6.dp))
-              Text("Reproducir caché")
-            }
+            )
           }
         }
       }
@@ -244,16 +229,13 @@ fun CacheScreen(
                 overflow = TextOverflow.Ellipsis,
               )
             }
-            IconButton(
+            LiquidGlassIconButton(
               onClick = { onRemoveEntry(track.videoId) },
-              modifier = Modifier.minimumInteractiveComponentSize(),
-            ) {
-              Icon(
-                imageVector = Icons.Rounded.DeleteOutline,
-                contentDescription = "Quitar de caché",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
+              icon = Icons.Rounded.DeleteOutline,
+              contentDescription = "Quitar de caché",
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              size = 44.dp,
+            )
           }
         }
       }

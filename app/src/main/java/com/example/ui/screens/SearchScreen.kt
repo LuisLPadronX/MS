@@ -24,13 +24,10 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,7 +44,10 @@ import com.example.R
 import com.example.data.model.MusicTrack
 import com.example.ui.PlayerUiState
 import com.example.ui.SearchUiState
+import com.example.ui.components.LiquidGlassButton
 import com.example.ui.components.LiquidGlassChip
+import com.example.ui.components.LiquidGlassIconButton
+import com.example.ui.components.LiquidGlassTextButton
 import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.TrackRowCard
 
@@ -103,9 +103,14 @@ fun SearchScreen(
           },
           trailingIcon = {
             if (searchState.query.isNotEmpty()) {
-              IconButton(onClick = onClearSearch) {
-                Icon(imageVector = Icons.Rounded.Close, contentDescription = "Limpiar búsqueda")
-              }
+              LiquidGlassIconButton(
+                onClick = onClearSearch,
+                icon = Icons.Rounded.Close,
+                contentDescription = "Limpiar búsqueda",
+                size = 36.dp,
+                iconSize = 18.dp,
+                compact = true,
+              )
             }
           },
           keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -119,7 +124,7 @@ fun SearchScreen(
           shape = RoundedCornerShape(22.dp),
           colors =
             OutlinedTextFieldDefaults.colors(
-              focusedBorderColor = Color.Transparent,
+              focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
               unfocusedBorderColor = Color.Transparent,
               focusedContainerColor = Color.Transparent,
               unfocusedContainerColor = Color.Transparent,
@@ -151,7 +156,7 @@ fun SearchScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
               Spacer(modifier = Modifier.height(12.dp))
-              OutlinedButton(onClick = { onSubmitSearch(null) }) { Text("Reintentar") }
+              LiquidGlassButton(label = "Reintentar", onClick = { onSubmitSearch(null) })
             }
           }
         }
@@ -179,7 +184,7 @@ fun SearchScreen(
                   style = MaterialTheme.typography.titleMedium,
                   color = MaterialTheme.colorScheme.onSurface,
                 )
-                TextButton(onClick = onClearSessionQueries) { Text("Limpiar") }
+                LiquidGlassTextButton(label = "Limpiar", onClick = onClearSessionQueries)
               }
               Spacer(modifier = Modifier.height(8.dp))
               FlowRow(

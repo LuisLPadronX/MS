@@ -42,6 +42,7 @@ import com.example.ui.components.GlassNavDestination
 import com.example.ui.components.LiquidGlassBackdrop
 import com.example.ui.components.LiquidGlassNavBar
 import com.example.ui.components.LiquidGlassNavRail
+import com.example.ui.components.LiquidGlassSnackbar
 import com.example.ui.components.MiniPlayerBar
 import com.example.ui.components.PersistentYouTubeStageHost
 import com.example.ui.screens.CacheScreen
@@ -103,7 +104,11 @@ fun SonoraAppRoot(viewModel: SonoraViewModel) {
       Scaffold(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets.safeDrawing,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        snackbarHost = {
+          SnackbarHost(hostState = snackbarHostState) { data ->
+            LiquidGlassSnackbar(message = data.visuals.message)
+          }
+        },
         bottomBar = {
           if (!useNavRail) {
             Column {

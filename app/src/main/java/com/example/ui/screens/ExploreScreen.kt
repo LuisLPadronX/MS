@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -23,12 +22,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -47,6 +43,8 @@ import com.example.ui.DEFAULT_GENRES
 import com.example.ui.ExploreUiState
 import com.example.ui.MusicGenre
 import com.example.ui.PlayerUiState
+import com.example.ui.components.GlassEmphasis
+import com.example.ui.components.LiquidGlassButton
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.TrackRowCard
@@ -112,6 +110,7 @@ fun ExploreScreen(
     item {
       LiquidGlassSurface(
         shape = RoundedCornerShape(26.dp),
+        emphasis = GlassEmphasis.Prominent,
         glassAlpha = 0.50f,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(186.dp),
       ) {
@@ -147,7 +146,7 @@ fun ExploreScreen(
                 glassAlpha = 0.65f,
               ) {
                 Text(
-                  text = "MATERIAL YOU • LIQUID GLASS",
+                  text = "LIQUID GLASS",
                   style = MaterialTheme.typography.labelSmall,
                   color = MaterialTheme.colorScheme.onPrimaryContainer,
                   fontWeight = FontWeight.Bold,
@@ -162,7 +161,10 @@ fun ExploreScreen(
               )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-              Button(
+              LiquidGlassButton(
+                label = if (exploreState.tracks.isNotEmpty()) "Escuchar mix" else "Buscar música",
+                leadingIcon = Icons.Rounded.PlayArrow,
+                prominent = true,
                 onClick = {
                   val first = exploreState.tracks.firstOrNull()
                   if (first != null) {
@@ -171,22 +173,8 @@ fun ExploreScreen(
                     onOpenSearch()
                   }
                 },
-                colors =
-                  ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                  ),
-                shape = CircleShape,
                 modifier = Modifier.testTag("hero_play_button"),
-              ) {
-                Icon(
-                  imageVector = Icons.Rounded.PlayArrow,
-                  contentDescription = null,
-                  modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(if (exploreState.tracks.isNotEmpty()) "Escuchar mix" else "Buscar música")
-              }
+              )
             }
           }
         }
@@ -248,15 +236,11 @@ fun ExploreScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
               Spacer(modifier = Modifier.height(12.dp))
-              OutlinedButton(onClick = onRetryExplore) {
-                Icon(
-                  imageVector = Icons.Rounded.Refresh,
-                  contentDescription = null,
-                  modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Reintentar")
-              }
+              LiquidGlassButton(
+                label = "Reintentar",
+                leadingIcon = Icons.Rounded.Refresh,
+                onClick = onRetryExplore,
+              )
             }
           }
         }

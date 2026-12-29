@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +35,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SliderColors
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
@@ -46,6 +49,7 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -55,19 +59,61 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 
+/**
+ * Liquid Glass is Sonora's only visual engine. Every surface in the app is
+ * built from these tokens and components; there is no rival aspect. The
+ * palette stays monochrome glass over an artwork-tinted backdrop, in light
+ * and dark alike.
+ *
+ * Performance rule: real blur is spent only on the backdrop artwork (one
+ * full-screen layer, crossfaded on track change). Glass surfaces themselves
+ * are translucent fills with specular borders, so lists never pay per-item
+ * blur.
+ */
+object LiquidGlassTokens {
+  val radiusSmall = 14.dp
+  val radiusMedium = 18.dp
+  val radiusLarge = 22.dp
+  val radiusExtraLarge = 28.dp
+  val borderWidth = 1.dp
+  val borderWidthFocused = 1.5.dp
+  const val pressScale = 0.978f
+  const val backdropBlurDp = 18
+  const val disabledAlpha = 0.45f
+}
+
+/** How strongly a glass surface asserts itself over the backdrop. */
+enum class GlassEmphasis {
+  /** Quiet fill for rows and secondary containers. */
+  Subtle,
+
+  /** Default glass for cards, bars and controls. */
+  Regular,
+
+  /** Floating chrome: nav, mini-player, dialogs, snackbars. */
+  Prominent,
+}
+
 @Composable
 fun isGlassDarkMode(): Boolean =
-  MaterialTheme.colorScheme.background.luminance() < 0.5f || isSystemInDarkTheme() && MaterialTheme.colorScheme.surface.luminance() < 0.5f
+  MaterialTheme.colorScheme.background.luminance() < 0.5f ||
+    (isSystemInDarkTheme() && MaterialTheme.colorScheme.surface.luminance() < 0.5f)
 
 /**
- * Low-power ambient backdrop: static Material You radial orbs + crossfaded high-radius blurred
- * artwork when a track is active. Redraws only on track or theme changes (zero 60fps idle cost).
+ * Ambient backdrop: static radial orbs in the glass palette plus the current
+ * artwork, blurred once and crossfaded, under a legibility scrim. Redraws
+ * only on track or theme changes (zero idle cost).
  */
 @Composable
 fun LiquidGlassBackdrop(
@@ -76,9 +122,9 @@ fun LiquidGlassBackdrop(
 ) {
   val scheme = MaterialTheme.colorScheme
   val isDark = scheme.background.luminance() < 0.5f
-  val primaryOrb = scheme.primary.copy(alpha = if (isDark) 0.24f else 0.18f)
-  val tertiaryOrb = scheme.tertiary.copy(alpha = if (isDark) 0.20f else 0.16f)
-  val secondaryOrb = scheme.secondary.copy(alpha = if (isDark) 0.16f else 0.14f)
+  val primaryOrb = scheme.primary.copy(alpha = if (isDark) 0.22f else 0.16f)
+  val tertiaryOrb = scheme.tertiary.copy(alpha = if (isDark) 0.18f else 0.14f)
+  val secondaryOrb = scheme.secondary.copy(alpha = if (isDark) 0.15f else 0.12f)
 
   Box(modifier = modifier.fillMaxSize().background(scheme.background)) {
     Canvas(modifier = Modifier.fillMaxSize()) {
@@ -122,7 +168,10 @@ fun LiquidGlassBackdrop(
       ) { currentUrl ->
         val blurModifier =
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            Modifier.blur(radius = 24.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+            Modifier.blur(
+              radius = LiquidGlassTokens.backdropBlurDp.dp,
+              edgeTreatment = BlurredEdgeTreatment.Rectangle,
+            )
           } else {
             Modifier
           }
@@ -131,11 +180,10 @@ fun LiquidGlassBackdrop(
           contentDescription = null,
           contentScale = ContentScale.Crop,
           modifier =
-            Modifier.fillMaxSize()
-              .then(blurModifier)
-              .alpha(if (isDark) 0.24f else 0.14f),
+            Modifier.fillMaxSize().then(blurModifier).alpha(if (isDark) 0.24f else 0.14f),
         )
       }
+      // Legibility scrim: denser toward the bottom, where chrome and text sit.
       Box(
         modifier =
           Modifier.fillMaxSize()
@@ -143,9 +191,9 @@ fun LiquidGlassBackdrop(
               Brush.verticalGradient(
                 colors =
                   listOf(
-                    scheme.background.copy(alpha = 0.28f),
+                    scheme.background.copy(alpha = 0.30f),
                     scheme.background.copy(alpha = 0.68f),
-                    scheme.background.copy(alpha = 0.90f),
+                    scheme.background.copy(alpha = 0.92f),
                   )
               )
             )
@@ -155,15 +203,19 @@ fun LiquidGlassBackdrop(
 }
 
 /**
- * Cohesive Liquid Glass container with translucent frosted fill, inner diagonal specular gloss,
- * crisp luminous border, and optional low-power spring press physics.
+ * The one glass surface: translucent frosted fill, diagonal specular sheen,
+ * luminous top edge, soft shadow at [GlassEmphasis.Prominent], spring press
+ * physics, and visible focus/selected/disabled states.
  */
 @Composable
 fun LiquidGlassSurface(
   modifier: Modifier = Modifier,
-  shape: Shape = RoundedCornerShape(22.dp),
+  shape: Shape = RoundedCornerShape(LiquidGlassTokens.radiusLarge),
   highlighted: Boolean = false,
   glassAlpha: Float? = null,
+  emphasis: GlassEmphasis = GlassEmphasis.Regular,
+  enabled: Boolean = true,
+  selected: Boolean = highlighted,
   onClick: (() -> Unit)? = null,
   content: @Composable BoxScope.() -> Unit,
 ) {
@@ -171,10 +223,12 @@ fun LiquidGlassSurface(
   val isDark = scheme.background.luminance() < 0.5f
   val interactionSource = remember { MutableInteractionSource() }
   val pressed by interactionSource.collectIsPressedAsState()
+  val focused by interactionSource.collectIsFocusedAsState()
 
   val pressScale by
     animateFloatAsState(
-      targetValue = if (pressed && onClick != null) 0.978f else 1f,
+      targetValue =
+        if (pressed && onClick != null && enabled) LiquidGlassTokens.pressScale else 1f,
       animationSpec =
         spring(
           dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -183,10 +237,20 @@ fun LiquidGlassSurface(
       label = "glass_press_scale",
     )
 
+  val baseAlpha =
+    glassAlpha
+      ?: when (emphasis) {
+        GlassEmphasis.Subtle -> if (isDark) 0.36f else 0.52f
+        GlassEmphasis.Regular -> if (isDark) 0.44f else 0.64f
+        GlassEmphasis.Prominent -> if (isDark) 0.58f else 0.78f
+      }
   val targetFill =
     when {
-      highlighted -> scheme.primaryContainer.copy(alpha = glassAlpha ?: if (isDark) 0.50f else 0.68f)
-      else -> scheme.surfaceContainerHigh.copy(alpha = glassAlpha ?: if (isDark) 0.44f else 0.64f)
+      highlighted ->
+        scheme.primaryContainer.copy(
+          alpha = if (glassAlpha != null) baseAlpha else (baseAlpha + 0.08f).coerceAtMost(0.88f)
+        )
+      else -> scheme.surfaceContainerHigh.copy(alpha = baseAlpha)
     }
   val animatedFill by
     animateColorAsState(
@@ -196,21 +260,44 @@ fun LiquidGlassSurface(
     )
 
   val topHighlight =
-    if (isDark) Color.White.copy(alpha = if (highlighted) 0.36f else 0.24f)
-    else Color.White.copy(alpha = 0.84f)
+    when {
+      focused -> scheme.primary.copy(alpha = 0.85f)
+      isDark -> Color.White.copy(alpha = if (highlighted) 0.38f else 0.26f)
+      else -> Color.White.copy(alpha = 0.88f)
+    }
   val bottomBorder =
-    if (highlighted) scheme.primary.copy(alpha = 0.42f)
-    else scheme.outlineVariant.copy(alpha = if (isDark) 0.28f else 0.45f)
-
+    when {
+      focused -> scheme.primary.copy(alpha = 0.65f)
+      highlighted -> scheme.primary.copy(alpha = 0.45f)
+      else -> scheme.outlineVariant.copy(alpha = if (isDark) 0.30f else 0.48f)
+    }
   val sheenStart =
     if (isDark) Color.White.copy(alpha = 0.11f) else Color.White.copy(alpha = 0.42f)
 
   val clickModifier =
     if (onClick != null) {
-      Modifier.clickable(
-        interactionSource = interactionSource,
-        indication = ripple(color = scheme.primary),
-        onClick = onClick,
+      Modifier.semantics(mergeDescendants = false) {
+          role = Role.Button
+          this.selected = selected
+        }
+        .clickable(
+          interactionSource = interactionSource,
+          indication = ripple(color = scheme.primary),
+          enabled = enabled,
+          onClick = onClick,
+        )
+    } else {
+      Modifier
+    }
+
+  val shadowModifier =
+    if (emphasis == GlassEmphasis.Prominent) {
+      Modifier.shadow(
+        elevation = 14.dp,
+        shape = shape,
+        clip = false,
+        ambientColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.18f),
+        spotColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.18f),
       )
     } else {
       Modifier
@@ -222,7 +309,9 @@ fun LiquidGlassSurface(
         .graphicsLayer {
           scaleX = pressScale
           scaleY = pressScale
+          alpha = if (enabled) 1f else LiquidGlassTokens.disabledAlpha
         }
+        .then(shadowModifier)
         .clip(shape)
         .background(animatedFill)
         .background(
@@ -231,7 +320,9 @@ fun LiquidGlassSurface(
           )
         )
         .border(
-          width = 1.dp,
+          width =
+            if (focused) LiquidGlassTokens.borderWidthFocused
+            else LiquidGlassTokens.borderWidth,
           brush =
             Brush.verticalGradient(
               colors =
@@ -255,6 +346,7 @@ fun LiquidGlassChip(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
   leadingIcon: ImageVector? = null,
+  enabled: Boolean = true,
 ) {
   val scheme = MaterialTheme.colorScheme
   val scale by
@@ -277,6 +369,8 @@ fun LiquidGlassChip(
   LiquidGlassSurface(
     shape = CircleShape,
     highlighted = selected,
+    selected = selected,
+    enabled = enabled,
     glassAlpha = if (selected) 0.78f else 0.44f,
     onClick = onClick,
     modifier =
@@ -321,24 +415,182 @@ fun LiquidGlassIconButton(
   highlighted: Boolean = false,
   size: Dp = 48.dp,
   iconSize: Dp = 22.dp,
+  enabled: Boolean = true,
+  compact: Boolean = false,
 ) {
   LiquidGlassSurface(
     shape = CircleShape,
     highlighted = highlighted,
+    selected = highlighted,
+    enabled = enabled,
     glassAlpha = if (highlighted) 0.76f else 0.46f,
     onClick = onClick,
-    modifier = modifier.size(size).minimumInteractiveComponentSize(),
+    modifier =
+      modifier
+        .size(size)
+        .then(if (compact) Modifier else Modifier.minimumInteractiveComponentSize())
+        .semantics { this.contentDescription = contentDescription },
   ) {
     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
       Icon(
         imageVector = icon,
-        contentDescription = contentDescription,
+        contentDescription = null,
         tint = tint,
         modifier = Modifier.size(iconSize),
       )
     }
   }
 }
+
+/**
+ * Circular glass button with free content, for transport controls that swap
+ * icon for a spinner. [filled] paints the primary disc inside the glass rim
+ * for the main play/pause action.
+ */
+@Composable
+fun LiquidGlassCircleButton(
+  onClick: () -> Unit,
+  contentDescription: String,
+  modifier: Modifier = Modifier,
+  size: Dp = 56.dp,
+  highlighted: Boolean = false,
+  filled: Boolean = false,
+  enabled: Boolean = true,
+  content: @Composable BoxScope.() -> Unit,
+) {
+  val scheme = MaterialTheme.colorScheme
+  LiquidGlassSurface(
+    shape = CircleShape,
+    highlighted = highlighted || filled,
+    selected = highlighted,
+    enabled = enabled,
+    emphasis = GlassEmphasis.Prominent,
+    glassAlpha = if (highlighted || filled) 0.80f else 0.52f,
+    onClick = onClick,
+    modifier =
+      modifier
+        .size(size)
+        .minimumInteractiveComponentSize()
+        .semantics { this.contentDescription = contentDescription },
+  ) {
+    if (filled) {
+      Box(
+        modifier =
+          Modifier.fillMaxSize().padding(3.dp).clip(CircleShape).background(scheme.primary)
+      )
+    }
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize(), content = content)
+  }
+}
+
+/** Primary/secondary action button in glass; replaces Material buttons. */
+@Composable
+fun LiquidGlassButton(
+  label: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  leadingIcon: ImageVector? = null,
+  prominent: Boolean = false,
+  enabled: Boolean = true,
+) {
+  val scheme = MaterialTheme.colorScheme
+  LiquidGlassSurface(
+    shape = CircleShape,
+    highlighted = prominent,
+    enabled = enabled,
+    emphasis = if (prominent) GlassEmphasis.Prominent else GlassEmphasis.Regular,
+    glassAlpha = if (prominent) 0.84f else 0.52f,
+    onClick = onClick,
+    modifier = modifier.minimumInteractiveComponentSize(),
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
+    ) {
+      if (leadingIcon != null) {
+        Icon(
+          imageVector = leadingIcon,
+          contentDescription = null,
+          tint = if (prominent) scheme.onPrimaryContainer else scheme.onSurface,
+          modifier = Modifier.size(18.dp),
+        )
+      }
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+        color = if (prominent) scheme.onPrimaryContainer else scheme.onSurface,
+        maxLines = 1,
+      )
+    }
+  }
+}
+
+/** Quiet text action in glass; replaces Material text buttons. */
+@Composable
+fun LiquidGlassTextButton(
+  label: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  enabled: Boolean = true,
+) {
+  LiquidGlassSurface(
+    shape = CircleShape,
+    enabled = enabled,
+    emphasis = GlassEmphasis.Subtle,
+    onClick = onClick,
+    modifier = modifier.minimumInteractiveComponentSize(),
+  ) {
+    Text(
+      text = label,
+      style = MaterialTheme.typography.labelLarge,
+      fontWeight = FontWeight.SemiBold,
+      color = MaterialTheme.colorScheme.primary,
+      maxLines = 1,
+      modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+    )
+  }
+}
+
+/** Snackbar content in prominent glass, for the Scaffold snackbar host. */
+@Composable
+fun LiquidGlassSnackbar(
+  message: String,
+  modifier: Modifier = Modifier,
+) {
+  LiquidGlassSurface(
+    shape = RoundedCornerShape(LiquidGlassTokens.radiusMedium),
+    emphasis = GlassEmphasis.Prominent,
+    modifier = modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+  ) {
+    Text(
+      text = message,
+      style = MaterialTheme.typography.bodyMedium,
+      color = MaterialTheme.colorScheme.onSurface,
+      modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+    )
+  }
+}
+
+/** Slider colors matched to the glass deck it sits on. */
+@Composable
+fun liquidGlassSliderColors(): SliderColors {
+  val scheme = MaterialTheme.colorScheme
+  return SliderDefaults.colors(
+    thumbColor = scheme.primary,
+    activeTrackColor = scheme.primary,
+    inactiveTrackColor = scheme.surfaceContainerHighest.copy(alpha = 0.55f),
+    disabledThumbColor = scheme.onSurface.copy(alpha = 0.38f),
+    disabledActiveTrackColor = scheme.onSurface.copy(alpha = 0.38f),
+    disabledInactiveTrackColor = scheme.surfaceContainerHighest.copy(alpha = 0.30f),
+  )
+}
+
+/** Menu/sheet container color: near-opaque glass so text stays legible. */
+@Composable
+fun liquidGlassMenuContainerColor(): Color =
+  MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f)
 
 data class GlassNavDestination<T>(
   val key: T,
@@ -356,7 +608,6 @@ fun <T> LiquidGlassNavBar(
   modifier: Modifier = Modifier,
 ) {
   val scheme = MaterialTheme.colorScheme
-  val isDark = scheme.background.luminance() < 0.5f
 
   Box(
     modifier =
@@ -366,8 +617,8 @@ fun <T> LiquidGlassNavBar(
         .padding(horizontal = 16.dp, vertical = 8.dp)
   ) {
     LiquidGlassSurface(
-      shape = RoundedCornerShape(28.dp),
-      glassAlpha = if (isDark) 0.58f else 0.78f,
+      shape = RoundedCornerShape(LiquidGlassTokens.radiusExtraLarge),
+      emphasis = GlassEmphasis.Prominent,
       modifier = Modifier.fillMaxWidth(),
     ) {
       Row(
@@ -398,6 +649,11 @@ fun <T> LiquidGlassNavBar(
                 .minimumInteractiveComponentSize()
                 .clip(RoundedCornerShape(22.dp))
                 .background(pillColor)
+                .semantics(mergeDescendants = false) {
+                  role = Role.Tab
+                  this.selected = selected
+                  contentDescription = dest.label
+                }
                 .clickable { onSelect(dest.key) }
                 .padding(vertical = 8.dp, horizontal = 6.dp)
                 .testTag(dest.testTag),
@@ -405,7 +661,7 @@ fun <T> LiquidGlassNavBar(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
               Icon(
                 imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                contentDescription = dest.label,
+                contentDescription = null,
                 tint = itemColor,
                 modifier = Modifier.size(22.dp),
               )
@@ -434,12 +690,11 @@ fun <T> LiquidGlassNavRail(
   modifier: Modifier = Modifier,
 ) {
   val scheme = MaterialTheme.colorScheme
-  val isDark = scheme.background.luminance() < 0.5f
 
   Box(modifier = modifier.fillMaxHeight().padding(start = 12.dp, top = 12.dp, bottom = 12.dp)) {
     LiquidGlassSurface(
-      shape = RoundedCornerShape(28.dp),
-      glassAlpha = if (isDark) 0.56f else 0.76f,
+      shape = RoundedCornerShape(LiquidGlassTokens.radiusExtraLarge),
+      emphasis = GlassEmphasis.Prominent,
       modifier = Modifier.fillMaxHeight().width(86.dp),
     ) {
       Column(
@@ -470,6 +725,11 @@ fun <T> LiquidGlassNavRail(
                 .minimumInteractiveComponentSize()
                 .clip(RoundedCornerShape(20.dp))
                 .background(pillColor)
+                .semantics(mergeDescendants = false) {
+                  role = Role.Tab
+                  this.selected = selected
+                  contentDescription = dest.label
+                }
                 .clickable { onSelect(dest.key) }
                 .padding(vertical = 10.dp)
                 .testTag(dest.testTag),
@@ -477,7 +737,7 @@ fun <T> LiquidGlassNavRail(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
               Icon(
                 imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                contentDescription = dest.label,
+                contentDescription = null,
                 tint = itemColor,
                 modifier = Modifier.size(22.dp),
               )
