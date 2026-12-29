@@ -8,6 +8,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.example.data.cache.AudioCacheManager
+import com.example.data.downloads.DownloadManager
 import com.example.ui.RepeatMode
 
 /**
@@ -34,6 +35,7 @@ object PlaybackBridge {
   @Volatile private var engineInstance: YouTubePlayerEngine? = null
   @Volatile private var queueControllerInstance: QueueController? = null
   @Volatile private var equalizerInstance: EqualizerController? = null
+  @Volatile private var downloadManagerInstance: DownloadManager? = null
 
   @Synchronized
   fun audioCacheManager(context: Context): AudioCacheManager =
@@ -72,6 +74,21 @@ object PlaybackBridge {
       ?: EqualizerController(engine(context).audioSessionId).also {
         equalizerInstance = it
       }
+
+  /**
+   * Explicit offline downloads, process-wide like the engine so they keep
+   * running when the UI dies. Source resolution reuses the engine extractor.
+   */
+  @Synchronized
+  fun downloadManager(context: Context): DownloadManager =
+    downloadManagerInstance
+      ?: DownloadManager(
+          context.applicationContext,
+          resolveSource = { track, quality ->
+            engine(context).resolveDownloadSource(track.videoId, quality)
+          },
+        )
+        .also { downloadManagerInstance = it }
 
   /** Starts the service so the session exists before/with playback. */
   fun startService(context: Context) {

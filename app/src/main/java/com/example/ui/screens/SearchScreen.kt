@@ -41,6 +41,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.downloads.DownloadEntry
 import com.example.data.model.MusicTrack
 import com.example.ui.PlayerUiState
 import com.example.ui.SearchUiState
@@ -72,6 +73,8 @@ fun SearchScreen(
   onClearSessionQueries: () -> Unit,
   onPlayTrack: (MusicTrack, List<MusicTrack>) -> Unit,
   onAddToQueue: (MusicTrack) -> Unit,
+  downloads: List<DownloadEntry> = emptyList(),
+  onDownloadTrack: (MusicTrack) -> Unit = {},
   bottomContentPadding: PaddingValues,
 ) {
   val keyboardController = LocalSoftwareKeyboardController.current
@@ -292,6 +295,8 @@ fun SearchScreen(
               isPlaying = playerState.isPlaying,
               onPlayClick = { onPlayTrack(track, searchState.results) },
               onAddToQueue = { onAddToQueue(track) },
+            downloadStatus = downloads.firstOrNull { it.track.videoId == track.videoId }?.status,
+            onDownloadClick = { onDownloadTrack(track) },
             )
           }
         }

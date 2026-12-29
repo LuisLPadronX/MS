@@ -23,6 +23,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Downloading
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.DropdownMenu
@@ -47,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.downloads.DownloadStatus
 import com.example.data.model.MusicTrack
 
 fun formatDurationSeconds(seconds: Long): String {
@@ -69,6 +73,8 @@ fun TrackRowCard(
   onPlayClick: () -> Unit,
   onAddToQueue: () -> Unit,
   modifier: Modifier = Modifier,
+  downloadStatus: DownloadStatus? = null,
+  onDownloadClick: () -> Unit = {},
 ) {
   val context = LocalContext.current
   var menuExpanded by remember { mutableStateOf(false) }
@@ -139,6 +145,27 @@ fun TrackRowCard(
         }
       }
 
+      if (downloadStatus != null) {
+        Icon(
+          imageVector =
+            when (downloadStatus) {
+              DownloadStatus.COMPLETED -> Icons.Rounded.DownloadDone
+              DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> Icons.Rounded.Downloading
+              else -> Icons.Rounded.Download
+            },
+          contentDescription =
+            when (downloadStatus) {
+              DownloadStatus.COMPLETED -> "Descargada"
+              DownloadStatus.DOWNLOADING -> "Descargando"
+              DownloadStatus.QUEUED -> "En cola de descarga"
+              else -> "Descarga pendiente"
+            },
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(20.dp).testTag("download_state_${track.videoId}"),
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+      }
+
       LiquidGlassIconButton(
         onClick = onAddToQueue,
         icon = Icons.AutoMirrored.Rounded.QueueMusic,
@@ -178,6 +205,29 @@ fun TrackRowCard(
             onClick = {
               menuExpanded = false
               onAddToQueue()
+            },
+          )
+          DropdownMenuItem(
+            text = {
+              Text(
+                when (downloadStatus) {
+                  DownloadStatus.COMPLETED -> "Descargada sin conexión"
+                  DownloadStatus.DOWNLOADING -> "Descargando…"
+                  DownloadStatus.QUEUED -> "En cola de descarga"
+                  else -> "Descargar sin conexión"
+                }
+              )
+            },
+            leadingIcon = {
+              Icon(
+                if (downloadStatus == DownloadStatus.COMPLETED) Icons.Rounded.DownloadDone
+                else Icons.Rounded.Download,
+                contentDescription = null,
+              )
+            },
+            onClick = {
+              menuExpanded = false
+              onDownloadClick()
             },
           )
           DropdownMenuItem(

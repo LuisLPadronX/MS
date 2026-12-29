@@ -44,6 +44,11 @@ class AudioCacheManager(
       .build(),
 ) {
   private val cacheRoot = File(context.applicationContext.cacheDir, CACHE_DIR_NAME).apply { mkdirs() }
+
+  // Explicit downloads live in private filesDir (see DownloadManager) and
+  // win over the auto-cache: they must survive cache purges and LRU eviction.
+  private val downloadRoot =
+    File(context.applicationContext.filesDir, DOWNLOAD_DIR_NAME).apply { mkdirs() }
   private val indexFile = File(cacheRoot, INDEX_FILE_NAME)
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val mutex = Mutex()
@@ -60,8 +65,16 @@ class AudioCacheManager(
   }
 
   fun getOfflineFile(videoId: String): File? {
+    val downloaded = File(downloadRoot, "$videoId.audio")
+    if (downloaded.exists() && downloaded.length() > MIN_VALID_AUDIO_BYTES) return downloaded
     val file = audioFileFor(videoId)
     return if (file.exists() && file.length() > MIN_VALID_AUDIO_BYTES) file else null
+  }
+
+  /** True only for an explicit download, not an auto-cached copy. */
+  fun isDownloaded(videoId: String): Boolean {
+    val downloaded = File(downloadRoot, "$videoId.audio")
+    return downloaded.exists() && downloaded.length() > MIN_VALID_AUDIO_BYTES
   }
 
   fun getPlayCount(videoId: String): Int = synchronized(records) { records[videoId]?.playCount ?: 0 }
@@ -323,6 +336,8 @@ class AudioCacheManager(
   companion object {
     const val AUTO_CACHE_THRESHOLD = 3
     private const val CACHE_DIR_NAME = "sonora_audio_cache"
+    // Must match DownloadManager.DOWNLOAD_DIR_NAME.
+    private const val DOWNLOAD_DIR_NAME = "sonora_downloads"
     private const val INDEX_FILE_NAME = "cache_index.json"
     private const val MIN_VALID_AUDIO_BYTES = 16 * 1024L
     private const val MAX_SINGLE_FILE_BYTES = 35L * 1024L * 1024L

@@ -38,6 +38,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.downloads.DownloadEntry
 import com.example.data.model.MusicTrack
 import com.example.ui.DEFAULT_GENRES
 import com.example.ui.ExploreUiState
@@ -57,6 +58,8 @@ fun ExploreScreen(
   onRetryExplore: () -> Unit,
   onPlayTrack: (MusicTrack, List<MusicTrack>) -> Unit,
   onAddToQueue: (MusicTrack) -> Unit,
+  downloads: List<DownloadEntry> = emptyList(),
+  onDownloadTrack: (MusicTrack) -> Unit = {},
   onOpenSearch: () -> Unit,
   bottomContentPadding: PaddingValues,
 ) {
@@ -253,6 +256,8 @@ fun ExploreScreen(
             isPlaying = playerState.isPlaying,
             onPlayClick = { onPlayTrack(track, exploreState.tracks) },
             onAddToQueue = { onAddToQueue(track) },
+            downloadStatus = downloads.firstOrNull { it.track.videoId == track.videoId }?.status,
+            onDownloadClick = { onDownloadTrack(track) },
             modifier = Modifier.padding(horizontal = 20.dp),
           )
         }

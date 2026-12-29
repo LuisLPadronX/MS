@@ -17,11 +17,11 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Explore
-import androidx.compose.material.icons.outlined.OfflineBolt
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.OfflineBolt
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Scaffold
@@ -58,7 +58,7 @@ enum class SonoraTab(
 ) {
   EXPLORE("Explorar", Icons.Rounded.Explore, Icons.Outlined.Explore),
   SEARCH("Buscar", Icons.Rounded.Search, Icons.Outlined.Search),
-  CACHE("Caché", Icons.Rounded.OfflineBolt, Icons.Outlined.OfflineBolt),
+  CACHE("Descargas", Icons.Rounded.Download, Icons.Outlined.Download),
   SETTINGS("Ajustes", Icons.Rounded.Settings, Icons.Outlined.Settings),
 }
 
@@ -66,6 +66,7 @@ enum class SonoraTab(
 fun SonoraAppRoot(viewModel: SonoraViewModel) {
   val settings by viewModel.settingsState.collectAsStateWithLifecycle()
   val cachedEntries by viewModel.cachedTracksState.collectAsStateWithLifecycle()
+  val downloads by viewModel.downloadsState.collectAsStateWithLifecycle()
   val exploreState by viewModel.exploreState.collectAsStateWithLifecycle()
   val searchState by viewModel.searchState.collectAsStateWithLifecycle()
   val playerState by viewModel.playerState.collectAsStateWithLifecycle()
@@ -178,6 +179,8 @@ fun SonoraAppRoot(viewModel: SonoraViewModel) {
                     onRetryExplore = viewModel::retryExplore,
                     onPlayTrack = viewModel::playTrack,
                     onAddToQueue = viewModel::addToQueue,
+                    downloads = downloads,
+                    onDownloadTrack = viewModel::downloadTrack,
                     onOpenSearch = { selectedTab = SonoraTab.SEARCH },
                     bottomContentPadding = contentPadding,
                   )
@@ -191,6 +194,8 @@ fun SonoraAppRoot(viewModel: SonoraViewModel) {
                     onClearSessionQueries = viewModel::clearSessionQueries,
                     onPlayTrack = viewModel::playTrack,
                     onAddToQueue = viewModel::addToQueue,
+                    downloads = downloads,
+                    onDownloadTrack = viewModel::downloadTrack,
                     bottomContentPadding = contentPadding,
                   )
                 SonoraTab.CACHE ->
@@ -200,6 +205,11 @@ fun SonoraAppRoot(viewModel: SonoraViewModel) {
                     onPlayTrack = viewModel::playTrack,
                     onRemoveEntry = viewModel::removeCachedTrack,
                     onClearAllCache = viewModel::clearAllCache,
+                    downloads = downloads,
+                    onCancelDownload = viewModel::cancelDownload,
+                    onRetryDownload = viewModel::retryDownload,
+                    onRemoveDownload = viewModel::removeDownload,
+                    onDownloadQueue = { viewModel.downloadTracks(playerState.queue) },
                     bottomContentPadding = contentPadding,
                   )
                 SonoraTab.SETTINGS ->
@@ -212,6 +222,7 @@ fun SonoraAppRoot(viewModel: SonoraViewModel) {
                     onEqPreset = viewModel::setEqPreset,
                     onEqBandGain = viewModel::setEqBandGain,
                     onCrossfadeSeconds = viewModel::setCrossfadeSeconds,
+                    onDownloadsWifiOnly = viewModel::setDownloadsWifiOnly,
                     bottomContentPadding = contentPadding,
                   )
               }

@@ -32,6 +32,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.example.data.cache.AudioCacheManager
+import com.example.data.downloads.DownloadSource
 import com.example.data.model.AudioQuality
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -369,6 +370,22 @@ class YouTubePlayerEngine(
       }
     webViewInstance = created
     return created
+  }
+
+  /**
+   * Resolves a direct downloadable source for explicit offline downloads,
+   * reusing the same extractor race as playback. HLS-only results return
+   * null: an .m3u8 playlist is not an offline file, and segment stitching
+   * is out of scope for this batch.
+   */
+  suspend fun resolveDownloadSource(
+    videoId: String,
+    quality: AudioQuality = currentQuality,
+  ): DownloadSource? {
+    val streams = streamExtractor.extractAudioStreams(videoId, quality)
+    val direct = streams.firstOrNull { !it.isHls && !it.cacheableDirectUrl.isNullOrBlank() }
+      ?: return null
+    return DownloadSource(url = direct.cacheableDirectUrl!!, headers = direct.headers)
   }
 
   fun prefetchNextTrack(videoId: String?, quality: AudioQuality = currentQuality) {
