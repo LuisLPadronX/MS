@@ -1,6 +1,11 @@
 package com.example
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -12,7 +17,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.data.cache.AudioCacheManager
 import com.example.data.preferences.SettingsRepository
 import com.example.data.repository.YouTubeMusicRepository
 import com.example.ui.SonoraAppRoot
@@ -21,8 +25,14 @@ import com.example.ui.theme.SonoraTheme
 import com.example.ui.theme.resolveDarkTheme
 
 class MainActivity : ComponentActivity() {
+
+  private val notificationPermissionLauncher =
+    registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* result only
+      affects whether the media notification is visible; playback works either way */ }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    requestNotificationPermissionIfNeeded()
     enableEdgeToEdge(
       statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
       navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -40,7 +50,6 @@ class MainActivity : ComponentActivity() {
                 SonoraViewModel(
                   settingsRepo = SettingsRepository(app),
                   youtubeRepo = YouTubeMusicRepository(),
-                  audioCacheManager = AudioCacheManager(app),
                   appContext = app,
                 )
               }
@@ -59,6 +68,21 @@ class MainActivity : ComponentActivity() {
       SonoraTheme(themeMode = settings.themeMode) {
         SonoraAppRoot(viewModel = viewModel)
       }
+    }
+  }
+
+  /**
+   * Android 13+ needs POST_NOTIFICATIONS for the media notification that
+   * PlaybackService posts. Asked once at startup; denial only hides the
+   * notification, it does not block playback or lock-screen controls.
+   */
+  private fun requestNotificationPermissionIfNeeded() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    val granted =
+      ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+        PackageManager.PERMISSION_GRANTED
+    if (!granted) {
+      notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
   }
 }

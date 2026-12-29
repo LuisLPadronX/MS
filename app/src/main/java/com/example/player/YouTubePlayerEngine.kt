@@ -21,6 +21,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -51,24 +52,51 @@ import okhttp3.OkHttpClient
  * 3) Falls back to un-occluded m.youtube.com/watch DOM <video> bridge when video mode is enabled
  *    or direct extraction is unavailable.
  */
-@OptIn(UnstableApi::class)
-class YouTubePlayerEngine(
-  context: Context,
-  private val audioCacheManager: AudioCacheManager,
-  private val onReadyChanged: (Boolean) -> Unit,
-  private val onPlaybackStateChanged: (isPlaying: Boolean, isBuffering: Boolean) -> Unit,
-  private val onProgressChanged: (currentSeconds: Long, durationSeconds: Long) -> Unit,
-  private val onTrackEnded: () -> Unit,
-  private val onPlaybackConfirmed: (
+/**
+ * Registrable engine callbacks (Fase 2B). The engine is owned by
+ * [PlaybackService] through [PlaybackBridge]; the UI registers its callbacks
+ * when it appears and clears them when it goes away, instead of the engine
+ * being constructed by the ViewModel with fixed constructor lambdas.
+ */
+data class EngineCallbacks(
+  val onReadyChanged: (Boolean) -> Unit = {},
+  val onPlaybackStateChanged: (isPlaying: Boolean, isBuffering: Boolean) -> Unit = { _, _ -> },
+  val onProgressChanged: (currentSeconds: Long, durationSeconds: Long) -> Unit = { _, _ -> },
+  val onTrackEnded: () -> Unit = {},
+  val onPlaybackConfirmed: (
     videoId: String,
     cacheableUrl: String?,
     headers: Map<String, String>,
     isHls: Boolean,
     isOfflineCacheHit: Boolean,
-  ) -> Unit,
-  private val onPlaybackError: (message: String, isEmbedRestricted: Boolean) -> Unit,
-  private val onWebStageActiveChanged: (Boolean) -> Unit = {},
+  ) -> Unit = { _, _, _, _, _ -> },
+  val onPlaybackError: (message: String, isEmbedRestricted: Boolean) -> Unit = { _, _ -> },
+  val onWebStageActiveChanged: (Boolean) -> Unit = {},
+)
+
+@OptIn(UnstableApi::class)
+class YouTubePlayerEngine(
+  context: Context,
+  private val audioCacheManager: AudioCacheManager,
 ) {
+  /** Set by the UI layer; defaults are no-ops so the service can run headless. */
+  @Volatile var callbacks: EngineCallbacks = EngineCallbacks()
+
+  private val onReadyChanged: (Boolean) -> Unit
+    get() = callbacks.onReadyChanged
+  private val onPlaybackStateChanged: (Boolean, Boolean) -> Unit
+    get() = callbacks.onPlaybackStateChanged
+  private val onProgressChanged: (Long, Long) -> Unit
+    get() = callbacks.onProgressChanged
+  private val onTrackEnded: () -> Unit
+    get() = callbacks.onTrackEnded
+  private val onPlaybackConfirmed: (String, String?, Map<String, String>, Boolean, Boolean) -> Unit
+    get() = callbacks.onPlaybackConfirmed
+  private val onPlaybackError: (String, Boolean) -> Unit
+    get() = callbacks.onPlaybackError
+  private val onWebStageActiveChanged: (Boolean) -> Unit
+    get() = callbacks.onWebStageActiveChanged
+
   private val appContext = context.applicationContext
   private val mainHandler = Handler(Looper.getMainLooper())
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -111,7 +139,17 @@ class YouTubePlayerEngine(
           .build(),
         true,
       )
+      .setHandleAudioBecomingNoisy(true)
       .build()
+
+  /**
+   * The native player, exposed so [PlaybackService] can wrap it in a
+   * MediaSession. Transport commands from the notification/lock screen act
+   * on this player directly; the engine listener above keeps UI state in
+   * sync through [callbacks].
+   */
+  val player: Player
+    get() = exoPlayer
 
   private var activeVideoId: String? = null
   private var useWebVideoMode = false
@@ -125,6 +163,7 @@ class YouTubePlayerEngine(
   private var activeStreamForConfirm: ExtractedAudioStream? = null
   private var activeIsOfflineHit = false
   private var confirmedForCurrentLoad = false
+  private var pendingMetadata: MediaMetadata? = null
 
   private val nativeProgressTicker =
     object : Runnable {
@@ -298,7 +337,18 @@ class YouTubePlayerEngine(
     videoMode: Boolean,
     quality: AudioQuality = currentQuality,
     startAtSeconds: Long = 0L,
+    title: String? = null,
+    artist: String? = null,
+    artworkUrl: String? = null,
   ) {
+    if (title != null || artist != null || artworkUrl != null) {
+      pendingMetadata =
+        MediaMetadata.Builder()
+          .setTitle(title)
+          .setArtist(artist)
+          .setArtworkUri(artworkUrl?.let { Uri.parse(it) })
+          .build()
+    }
     activeVideoId = videoId
     useWebVideoMode = videoMode
     currentQuality = quality
@@ -444,7 +494,11 @@ class YouTubePlayerEngine(
 
     mainHandler.post {
       if (activeVideoId != videoId || !activeModeIsNative) return@post
-      val mediaItem = MediaItem.fromUri(Uri.fromFile(file))
+      val mediaItem =
+        MediaItem.Builder()
+          .setUri(Uri.fromFile(file))
+          .setMediaMetadata(pendingMetadata ?: MediaMetadata.EMPTY)
+          .build()
       exoPlayer.setMediaItem(mediaItem)
       if (startAtSeconds > 0L) {
         exoPlayer.seekTo(startAtSeconds * 1000L)
@@ -475,7 +529,10 @@ class YouTubePlayerEngine(
       okHttpDataSourceFactory.setUserAgent(YouTubeStreamExtractor.STANDARD_BROWSER_USER_AGENT)
       okHttpDataSourceFactory.setDefaultRequestProperties(BROWSER_DEFAULT_HEADERS)
 
-      val mediaItemBuilder = MediaItem.Builder().setUri(playbackUri)
+      val mediaItemBuilder =
+        MediaItem.Builder()
+          .setUri(playbackUri)
+          .setMediaMetadata(pendingMetadata ?: MediaMetadata.EMPTY)
       if (isHls) {
         mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
       }
