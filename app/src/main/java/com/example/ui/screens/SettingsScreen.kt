@@ -24,7 +24,10 @@ import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -35,13 +38,24 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.AudioQuality
 import com.example.data.model.ThemeMode
 import com.example.data.preferences.SonoraSettings
+import com.example.player.EqPreset
+import com.example.player.EqUiState
+import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.LiquidGlassSurface
+import com.example.ui.components.liquidGlassSliderColors
+import kotlin.math.roundToInt
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 fun SettingsScreen(
   settings: SonoraSettings,
+  eqState: EqUiState,
   onSelectTheme: (ThemeMode) -> Unit,
   onSelectAudioQuality: (AudioQuality) -> Unit,
+  onEqEnabled: (Boolean) -> Unit,
+  onEqPreset: (EqPreset) -> Unit,
+  onEqBandGain: (Int, Int) -> Unit,
+  onCrossfadeSeconds: (Int) -> Unit,
   bottomContentPadding: PaddingValues,
 ) {
   LazyColumn(
@@ -204,6 +218,118 @@ fun SettingsScreen(
               }
             }
           }
+        }
+      }
+    }
+
+
+    // Equalizer + crossfade section (native path; WebView has no EQ)
+    item {
+      LiquidGlassSurface(
+        shape = RoundedCornerShape(24.dp),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+              imageVector = Icons.Rounded.GraphicEq,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+              text = "Ecualizador y crossfade",
+              style = MaterialTheme.typography.titleLarge,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+          }
+          Spacer(modifier = Modifier.height(6.dp))
+          Text(
+            text =
+              if (eqState.available) {
+                "Ecualizador del sistema sobre el audio nativo. El modo vídeo/WebView no pasa por él."
+              } else {
+                "Este dispositivo no ofrece ecualizador del sistema; el crossfade sigue disponible."
+              },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          if (eqState.available) {
+            Spacer(modifier = Modifier.height(12.dp))
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              LiquidGlassChip(
+                label = if (eqState.enabled) "Activado" else "Desactivado",
+                selected = eqState.enabled,
+                onClick = { onEqEnabled(!eqState.enabled) },
+              )
+              EqPreset.entries.filter { it != EqPreset.CUSTOM }.forEach { preset ->
+                LiquidGlassChip(
+                  label = preset.label,
+                  selected = eqState.enabled && eqState.preset == preset,
+                  onClick = { onEqPreset(preset) },
+                )
+              }
+            }
+            if (eqState.enabled) {
+              Spacer(modifier = Modifier.height(8.dp))
+              eqState.bands.forEach { band ->
+                val gainMb = eqState.gainsMb.getOrNull(band.index) ?: 0
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  Text(
+                    text =
+                      if (band.centerFreqHz >= 1000) {
+                        "${band.centerFreqHz / 1000} kHz"
+                      } else {
+                        "${band.centerFreqHz} Hz"
+                      },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.width(64.dp),
+                  )
+                  Slider(
+                    value = gainMb.toFloat(),
+                    onValueChange = { onEqBandGain(band.index, it.roundToInt()) },
+                    valueRange = band.minLevelMb.toFloat()..band.maxLevelMb.toFloat(),
+                    colors = liquidGlassSliderColors(),
+                    modifier = Modifier.weight(1f),
+                  )
+                  Text(
+                    text = "${gainMb / 100} dB",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.width(48.dp),
+                  )
+                }
+              }
+            }
+          }
+          Spacer(modifier = Modifier.height(16.dp))
+          Text(
+            text =
+              if (eqState.crossfadeSeconds == 0) {
+                "Crossfade: desactivado"
+              } else {
+                "Crossfade: ${eqState.crossfadeSeconds} s entre pistas"
+              },
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Slider(
+            value = eqState.crossfadeSeconds.toFloat(),
+            onValueChange = { onCrossfadeSeconds(it.roundToInt()) },
+            valueRange = 0f..12f,
+            steps = 11,
+            colors = liquidGlassSliderColors(),
+            modifier = Modifier.fillMaxWidth(),
+          )
+          Text(
+            text = "Suaviza el final natural de cada pista. Los saltos manuales siguen siendo instantáneos.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
         }
       }
     }

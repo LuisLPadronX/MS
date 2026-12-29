@@ -70,6 +70,7 @@ fun SonoraAppRoot(viewModel: SonoraViewModel) {
   val searchState by viewModel.searchState.collectAsStateWithLifecycle()
   val playerState by viewModel.playerState.collectAsStateWithLifecycle()
   val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
+  val eqState by viewModel.eqState.collectAsStateWithLifecycle()
   val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
 
   // One extraction per track, shared by backdrop, mini-player and deck.
@@ -204,8 +205,13 @@ fun SonoraAppRoot(viewModel: SonoraViewModel) {
                 SonoraTab.SETTINGS ->
                   SettingsScreen(
                     settings = settings,
+                    eqState = eqState,
                     onSelectTheme = viewModel::setThemeMode,
                     onSelectAudioQuality = viewModel::setAudioQuality,
+                    onEqEnabled = viewModel::setEqEnabled,
+                    onEqPreset = viewModel::setEqPreset,
+                    onEqBandGain = viewModel::setEqBandGain,
+                    onCrossfadeSeconds = viewModel::setCrossfadeSeconds,
                     bottomContentPadding = contentPadding,
                   )
               }

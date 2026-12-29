@@ -151,6 +151,49 @@ class YouTubePlayerEngine(
   val player: Player
     get() = exoPlayer
 
+  /** Audio session the equalizer attaches to (native path only). */
+  val audioSessionId: Int
+    get() = exoPlayer.audioSessionId
+
+  private var volumeRamp: Runnable? = null
+
+  /**
+   * Ramps native volume to [target] over [durationMs] with an equal-power
+   * curve (crossfade). The WebView fallback has no volume we own, so it is
+   * left untouched; callers only arm crossfade on the native path.
+   */
+  fun rampVolumeTo(target: Float, durationMs: Long) {
+    volumeRamp?.let { mainHandler.removeCallbacks(it) }
+    if (durationMs <= 0L) {
+      exoPlayer.volume = target.coerceIn(0f, 1f)
+      return
+    }
+    val startVolume = exoPlayer.volume
+    val startAt = System.currentTimeMillis()
+    val ramp =
+      object : Runnable {
+        override fun run() {
+          val progress =
+            ((System.currentTimeMillis() - startAt).toFloat() / durationMs).coerceIn(0f, 1f)
+          val shaped =
+            if (target < startVolume) CrossfadeMath.fadeOutGain(progress)
+            else CrossfadeMath.fadeInGain(progress)
+          exoPlayer.volume =
+            (startVolume + (target - startVolume) * shaped).coerceIn(0f, 1f)
+          if (progress < 1f) mainHandler.postDelayed(this, 50L)
+        }
+      }
+    volumeRamp = ramp
+    mainHandler.post(ramp)
+  }
+
+  /** Cancels any ramp and restores full volume (manual skip, pause, seek). */
+  fun resetVolume() {
+    volumeRamp?.let { mainHandler.removeCallbacks(it) }
+    volumeRamp = null
+    exoPlayer.volume = 1f
+  }
+
   private var activeVideoId: String? = null
   private var useWebVideoMode = false
   private var currentQuality = AudioQuality.HIGH
@@ -471,6 +514,7 @@ class YouTubePlayerEngine(
   }
 
   fun destroy() {
+    volumeRamp?.let { mainHandler.removeCallbacks(it) }
     loadJob?.cancel()
     prefetchJob?.cancel()
     scope.cancel()
