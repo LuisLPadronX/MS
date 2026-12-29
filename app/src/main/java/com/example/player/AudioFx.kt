@@ -74,6 +74,27 @@ object CrossfadeMath {
     val remaining = durationSeconds - positionSeconds
     return remaining in 1..crossfadeSeconds.toLong()
   }
+
+  /**
+   * Whether to start preloading the incoming track for a true overlap:
+   * earlier than [shouldArm] by [prepareLeadSeconds], so the second player
+   * is buffered before the fade window opens. Same guards as [shouldArm].
+   */
+  fun shouldPrepareOverlap(
+    positionSeconds: Long,
+    durationSeconds: Long,
+    crossfadeSeconds: Int,
+    canAdvance: Boolean,
+    repeatOne: Boolean,
+    isPlaying: Boolean,
+    prepareLeadSeconds: Long = 20L,
+  ): Boolean {
+    if (!isPlaying || repeatOne || !canAdvance) return false
+    if (crossfadeSeconds <= 0) return false
+    if (durationSeconds <= crossfadeSeconds + 2L) return false
+    val remaining = durationSeconds - positionSeconds
+    return remaining in 1..(crossfadeSeconds + prepareLeadSeconds)
+  }
 }
 
 /** One equalizer band as the device reports it. */
