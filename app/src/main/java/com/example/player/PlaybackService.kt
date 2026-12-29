@@ -33,6 +33,7 @@ object PlaybackBridge {
   @Volatile private var cacheManager: AudioCacheManager? = null
   @Volatile private var engineInstance: YouTubePlayerEngine? = null
   @Volatile private var queueControllerInstance: QueueController? = null
+  @Volatile private var equalizerInstance: EqualizerController? = null
 
   @Synchronized
   fun audioCacheManager(context: Context): AudioCacheManager =
@@ -60,6 +61,18 @@ object PlaybackBridge {
         )
         .also { queueControllerInstance = it }
 
+  /**
+   * Equalizer attached to the engine audio session, created on first use.
+   * Settings are applied by the UI layer; the effect itself lives here so
+   * it survives UI death together with the player it shapes.
+   */
+  @Synchronized
+  fun equalizer(context: Context): EqualizerController =
+    equalizerInstance
+      ?: EqualizerController(engine(context).audioSessionId).also {
+        equalizerInstance = it
+      }
+
   /** Starts the service so the session exists before/with playback. */
   fun startService(context: Context) {
     val intent = Intent(context, PlaybackService::class.java)
@@ -82,6 +95,8 @@ object PlaybackBridge {
   internal fun releaseEngine() {
     queueControllerInstance?.onMessage = null
     queueControllerInstance = null
+    equalizerInstance?.release()
+    equalizerInstance = null
     engineInstance?.destroy()
     engineInstance = null
   }

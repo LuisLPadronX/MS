@@ -16,7 +16,10 @@ import com.example.data.model.ThemeMode
 import com.example.data.preferences.SettingsRepository
 import com.example.data.preferences.SonoraSettings
 import com.example.data.repository.YouTubeMusicRepository
+import com.example.player.EqPreset
+import com.example.player.EqUiState
 import com.example.player.PlaybackBridge
+import com.example.player.presetGainsMb
 import com.example.player.QueueController
 import com.example.player.YouTubePlayerEngine
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -140,6 +143,9 @@ class SonoraViewModel(
   private val _lyricsState = MutableStateFlow<LyricsUiState>(LyricsUiState.Idle)
   val lyricsState: StateFlow<LyricsUiState> = _lyricsState.asStateFlow()
 
+  private val _eqState = MutableStateFlow(EqUiState())
+  val eqState: StateFlow<EqUiState> = _eqState.asStateFlow()
+
   /**
    * Engine owned by PlaybackService via PlaybackBridge (Fase 2B), exposed
    * for the WebView stage host. Queue, loading and playback state belong to
@@ -157,7 +163,11 @@ class SonoraViewModel(
     // Quality for loads comes from settings; keep the controller in sync
     // without reloading on the initial emission.
     viewModelScope.launch {
-      settingsState.collect { queueController.quality = it.audioQuality }
+      settingsState.collect { settings ->
+        queueController.quality = settings.audioQuality
+        queueController.crossfadeSeconds = settings.crossfadeSeconds
+        applyAudioFx(settings)
+      }
     }
     // Merge queue/playback state owned by the service side into UI state.
     var lastVideoId: String? = null
@@ -223,6 +233,50 @@ class SonoraViewModel(
       queueController.updateQuality(quality)
       showMessage("Calidad ajustada a: ${quality.label}")
     }
+  }
+
+  /**
+   * Applies persisted EQ/crossfade settings to the service-side effect and
+   * publishes the device band layout for the settings UI. Gains saved for a
+   * different band count fall back to the preset curve for this device.
+   */
+  private fun applyAudioFx(settings: SonoraSettings) {
+    val equalizer = PlaybackBridge.equalizer(appContext)
+    val preset =
+      EqPreset.entries.firstOrNull { it.name == settings.eqPreset } ?: EqPreset.FLAT
+    val gains =
+      if (settings.eqGainsMb.size == equalizer.bands.size) settings.eqGainsMb
+      else presetGainsMb(preset, equalizer.bands.size)
+    equalizer.apply(settings.eqEnabled, gains)
+    _eqState.value =
+      EqUiState(
+        available = equalizer.available,
+        bands = equalizer.bands,
+        enabled = settings.eqEnabled,
+        preset = preset,
+        gainsMb = gains,
+        crossfadeSeconds = settings.crossfadeSeconds,
+      )
+  }
+
+  fun setEqEnabled(enabled: Boolean) {
+    viewModelScope.launch { settingsRepo.setEqEnabled(enabled) }
+  }
+
+  fun setEqPreset(preset: EqPreset) {
+    val gains = presetGainsMb(preset, _eqState.value.bands.size)
+    viewModelScope.launch { settingsRepo.setEqPreset(preset.name, gains) }
+  }
+
+  fun setEqBandGain(index: Int, gainMb: Int) {
+    val gains = _eqState.value.gainsMb.toMutableList()
+    if (index !in gains.indices) return
+    gains[index] = gainMb
+    viewModelScope.launch { settingsRepo.setEqGains(gains) }
+  }
+
+  fun setCrossfadeSeconds(seconds: Int) {
+    viewModelScope.launch { settingsRepo.setCrossfadeSeconds(seconds) }
   }
 
   fun selectGenre(genre: MusicGenre) {

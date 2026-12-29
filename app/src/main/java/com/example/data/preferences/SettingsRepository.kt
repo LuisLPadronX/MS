@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AudioQuality
@@ -17,6 +19,13 @@ private val Context.sonoraSettingsDataStore: DataStore<Preferences> by
 data class SonoraSettings(
   val themeMode: ThemeMode = ThemeMode.SYSTEM,
   val audioQuality: AudioQuality = AudioQuality.HIGH,
+  val eqEnabled: Boolean = false,
+  /** EqPreset name; kept as text so preferences stay dependency-light. */
+  val eqPreset: String = "FLAT",
+  /** Per-band gains in millibels, device band count permitting. */
+  val eqGainsMb: List<Int> = emptyList(),
+  /** Natural-end crossfade length; 0 = off (default). */
+  val crossfadeSeconds: Int = 0,
 )
 
 /**
@@ -26,6 +35,10 @@ data class SonoraSettings(
 class SettingsRepository(private val context: Context) {
   private val themeKey = stringPreferencesKey("theme_mode")
   private val qualityKey = stringPreferencesKey("audio_quality")
+  private val eqEnabledKey = booleanPreferencesKey("eq_enabled")
+  private val eqPresetKey = stringPreferencesKey("eq_preset")
+  private val eqGainsKey = stringPreferencesKey("eq_gains_mb")
+  private val crossfadeKey = intPreferencesKey("crossfade_seconds")
 
   val settingsFlow: Flow<SonoraSettings> =
     context.sonoraSettingsDataStore.data.map { prefs ->
@@ -35,7 +48,18 @@ class SettingsRepository(private val context: Context) {
       val quality =
         prefs[qualityKey]?.let { name -> AudioQuality.entries.firstOrNull { it.name == name } }
           ?: AudioQuality.HIGH
-      SonoraSettings(themeMode = theme, audioQuality = quality)
+      SonoraSettings(
+        themeMode = theme,
+        audioQuality = quality,
+        eqEnabled = prefs[eqEnabledKey] ?: false,
+        eqPreset = prefs[eqPresetKey] ?: "FLAT",
+        eqGainsMb =
+          prefs[eqGainsKey]
+            ?.split(",")
+            ?.mapNotNull { it.trim().toIntOrNull() }
+            ?: emptyList(),
+        crossfadeSeconds = (prefs[crossfadeKey] ?: 0).coerceIn(0, 12),
+      )
     }
 
   suspend fun setThemeMode(mode: ThemeMode) {
@@ -44,5 +68,29 @@ class SettingsRepository(private val context: Context) {
 
   suspend fun setAudioQuality(quality: AudioQuality) {
     context.sonoraSettingsDataStore.edit { prefs -> prefs[qualityKey] = quality.name }
+  }
+
+  suspend fun setEqEnabled(enabled: Boolean) {
+    context.sonoraSettingsDataStore.edit { prefs -> prefs[eqEnabledKey] = enabled }
+  }
+
+  suspend fun setEqPreset(presetName: String, gainsMb: List<Int>) {
+    context.sonoraSettingsDataStore.edit { prefs ->
+      prefs[eqPresetKey] = presetName
+      prefs[eqGainsKey] = gainsMb.joinToString(",")
+    }
+  }
+
+  suspend fun setEqGains(gainsMb: List<Int>) {
+    context.sonoraSettingsDataStore.edit { prefs ->
+      prefs[eqPresetKey] = "CUSTOM"
+      prefs[eqGainsKey] = gainsMb.joinToString(",")
+    }
+  }
+
+  suspend fun setCrossfadeSeconds(seconds: Int) {
+    context.sonoraSettingsDataStore.edit { prefs ->
+      prefs[crossfadeKey] = seconds.coerceIn(0, 12)
+    }
   }
 }

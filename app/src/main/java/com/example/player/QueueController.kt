@@ -12,7 +12,13 @@ import com.example.ui.previousSequentialIndex
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /**
  * Playback + queue state owned by the service side (Fase 2C). The UI merges
@@ -83,6 +89,15 @@ class QueueController(
 
   private var consecutiveRestrictedErrors = 0
 
+  /** Natural-end crossfade length in seconds; 0 = off. Synced from settings. */
+  @Volatile var crossfadeSeconds: Int = 0
+
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+  private var crossfadeJob: Job? = null
+  private var crossfadeArmedForVideoId: String? = null
+  private var crossfadeAdvancing = false
+
+
   init {
     engine.callbacks =
       EngineCallbacks(
@@ -97,6 +112,7 @@ class QueueController(
               if (duration > 0L) duration else state.currentTrack?.durationSeconds ?: 0L
             state.copy(positionSeconds = current, durationSeconds = effectiveDuration)
           }
+          maybeArmCrossfade(current, duration)
         },
         onTrackEnded = { handleTrackEnded() },
         onPlaybackConfirmed = { videoId, cacheableUrl, headers, isHls, isOfflineHit ->
@@ -156,6 +172,7 @@ class QueueController(
    * [expandWithRelated]. The queue itself never waits on that fetch.
    */
   fun playTrack(track: MusicTrack, queueTracks: List<MusicTrack> = emptyList()): Boolean {
+    cancelCrossfade()
     consecutiveRestrictedErrors = 0
     shuffleHistory.clear()
     // Dedupe by videoId: with duplicates every lookup resolves to the first
@@ -193,6 +210,7 @@ class QueueController(
   }
 
   fun playQueueIndex(index: Int) {
+    cancelCrossfade()
     consecutiveRestrictedErrors = 0
     val state = _state.value
     val q = state.queue
@@ -232,6 +250,7 @@ class QueueController(
     // new state. Painting "playing" before the player actually starts hid
     // buffering and failed resumes.
     if (state.isPlaying) {
+      cancelCrossfade()
       engine.pause()
     } else {
       _state.update { it.copy(playerError = null) }
@@ -240,11 +259,13 @@ class QueueController(
   }
 
   fun seekTo(seconds: Long) {
+    cancelCrossfade()
     _state.update { it.copy(positionSeconds = seconds) }
     engine.seekTo(seconds)
   }
 
   fun skipNext() {
+    if (!crossfadeAdvancing) cancelCrossfade()
     val state = _state.value
     if (state.queue.isEmpty()) return
     val nextIndex =
@@ -264,6 +285,7 @@ class QueueController(
   }
 
   fun skipPrevious() {
+    cancelCrossfade()
     val state = _state.value
     if (state.queue.isEmpty()) return
     if (state.positionSeconds > 4L) {
@@ -324,6 +346,66 @@ class QueueController(
   fun updateQuality(newQuality: AudioQuality) {
     quality = newQuality
     engine.updateQuality(newQuality, _state.value.positionSeconds)
+  }
+
+  /**
+   * Arms the natural-end crossfade: fade the outgoing track over its last
+   * [crossfadeSeconds], advance, then fade the incoming one in. This is a
+   * volume-ramp transition on the single native player, not a true overlap:
+   * a second player would fight the session, cache confirmation and ticker,
+   * and needs device profiling before it is safe. Manual skips stay instant.
+   * WebView/video mode never arms (no volume we own there).
+   */
+  private fun maybeArmCrossfade(positionSeconds: Long, durationSeconds: Long) {
+    val state = _state.value
+    val track = state.currentTrack ?: return
+    if (crossfadeArmedForVideoId == track.videoId) return
+    val canAdvance =
+      canAdvanceQueue(
+        queueSize = state.queue.size,
+        currentIndex = state.currentIndex,
+        shuffleEnabled = state.shuffleEnabled,
+        repeatAll = state.repeatMode == RepeatMode.ALL,
+      )
+    val arm =
+      !state.isWebStageActive &&
+        CrossfadeMath.shouldArm(
+          positionSeconds = positionSeconds,
+          durationSeconds = durationSeconds,
+          crossfadeSeconds = crossfadeSeconds,
+          canAdvance = canAdvance,
+          repeatOne = state.repeatMode == RepeatMode.ONE,
+          isPlaying = state.isPlaying,
+        )
+    if (!arm) return
+    crossfadeArmedForVideoId = track.videoId
+    val remainingMs = ((durationSeconds - positionSeconds) * 1000L).coerceAtLeast(250L)
+    engine.rampVolumeTo(0f, remainingMs)
+    crossfadeJob?.cancel()
+    crossfadeJob =
+      scope.launch {
+        delay(remainingMs)
+        // Only advance if the same track is still current and playing; a
+        // pause/seek/skip in between cancels this job and restores volume.
+        val now = _state.value
+        if (now.currentTrack?.videoId == track.videoId && now.isPlaying) {
+          crossfadeAdvancing = true
+          skipNext()
+          crossfadeAdvancing = false
+          engine.rampVolumeTo(1f, crossfadeSeconds * 1000L)
+        } else {
+          engine.resetVolume()
+        }
+        crossfadeArmedForVideoId = null
+      }
+  }
+
+  /** Cancels a pending crossfade and restores full volume. */
+  private fun cancelCrossfade() {
+    crossfadeJob?.cancel()
+    crossfadeJob = null
+    crossfadeArmedForVideoId = null
+    engine.resetVolume()
   }
 
   private fun handleTrackEnded() {
