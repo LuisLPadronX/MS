@@ -48,3 +48,23 @@ fun previousSequentialIndex(queueSize: Int, currentIndex: Int, repeatAll: Boolea
     repeatAll -> queueSize - 1
     else -> 0
   }
+
+/**
+ * Whether skip-next has anywhere to go: a sequential neighbour, a shuffle
+ * pick in a multi-track queue, or wrap-around with repeat-all. Used by the
+ * queue owner to decide restricted-track auto-advance and (later) crossfade
+ * arming without consuming a shuffle pick.
+ */
+fun canAdvanceQueue(
+  queueSize: Int,
+  currentIndex: Int,
+  shuffleEnabled: Boolean,
+  repeatAll: Boolean,
+): Boolean =
+  when {
+    queueSize <= 0 -> false
+    shuffleEnabled && queueSize > 1 -> true
+    currentIndex + 1 < queueSize -> true
+    repeatAll && queueSize > 1 -> true
+    else -> false
+  }
