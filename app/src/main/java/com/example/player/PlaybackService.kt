@@ -82,9 +82,12 @@ object PlaybackBridge {
   @Synchronized
   fun downloadManager(context: Context): DownloadManager =
     downloadManagerInstance
-      ?: DownloadManager(context.applicationContext) { track, quality ->
-          engine(context).resolveDownloadSource(track.videoId, quality)
-        }
+      ?: DownloadManager(
+          context.applicationContext,
+          resolveSource = { track, quality ->
+            engine(context).resolveDownloadSource(track.videoId, quality)
+          },
+        )
         .also { downloadManagerInstance = it }
 
   /** Starts the service so the session exists before/with playback. */
