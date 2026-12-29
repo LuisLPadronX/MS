@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,6 +64,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -94,6 +97,8 @@ fun MiniPlayerBar(
   onTogglePlayPause: () -> Unit,
   onSkipNext: () -> Unit,
   modifier: Modifier = Modifier,
+  onSkipPrevious: () -> Unit = {},
+  tint: Color? = null,
 ) {
   val track = state.currentTrack ?: return
   val progress =
@@ -103,16 +108,49 @@ fun MiniPlayerBar(
       0f
     }
 
+  // Swipe horizontally to change track: left = next, right = previous. The
+  // drag detector only engages past touch slop, so a plain tap still expands
+  // and the transport buttons keep their own clicks.
+  val density = LocalDensity.current
+  var dragX by remember(track.videoId) { mutableFloatStateOf(0f) }
+  val animatedDragX by
+    animateFloatAsState(
+      targetValue = dragX,
+      animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium),
+      label = "mini_player_swipe",
+    )
+  val swipeThresholdPx = with(density) { 72.dp.toPx() }
+
   LiquidGlassSurface(
     shape = RoundedCornerShape(22.dp),
     highlighted = state.isPlaying,
     emphasis = GlassEmphasis.Prominent,
     glassAlpha = 0.62f,
+    tint = tint,
     onClick = onExpand,
     modifier =
       modifier
         .fillMaxWidth()
         .padding(horizontal = 16.dp, vertical = 4.dp)
+        .graphicsLayer {
+          translationX = animatedDragX
+          alpha = 1f - (kotlin.math.abs(animatedDragX) / (swipeThresholdPx * 3f)).coerceIn(0f, 0.25f)
+        }
+        .pointerInput(track.videoId) {
+          detectHorizontalDragGestures(
+            onDragEnd = {
+              when {
+                dragX <= -swipeThresholdPx -> onSkipNext()
+                dragX >= swipeThresholdPx -> onSkipPrevious()
+              }
+              dragX = 0f
+            },
+            onDragCancel = { dragX = 0f },
+          ) { change, dragAmount ->
+            change.consume()
+            dragX = (dragX + dragAmount).coerceIn(-swipeThresholdPx * 1.6f, swipeThresholdPx * 1.6f)
+          }
+        }
         .testTag("mini_player_bar"),
   ) {
     Column {
@@ -176,7 +214,7 @@ fun MiniPlayerBar(
       LinearProgressIndicator(
         progress = { progress },
         modifier = Modifier.fillMaxWidth().height(2.5.dp),
-        color = MaterialTheme.colorScheme.primary,
+        color = tint ?: MaterialTheme.colorScheme.primary,
         trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f),
       )
     }
@@ -201,6 +239,7 @@ fun PersistentYouTubeStageHost(
   onVideoModeChanged: (Boolean) -> Unit,
   onSelectQueueIndex: (Int) -> Unit,
   onRemoveQueueIndex: (Int) -> Unit,
+  tint: Color? = null,
 ) {
   val context = LocalContext.current
   val density = LocalDensity.current
@@ -270,7 +309,7 @@ fun PersistentYouTubeStageHost(
     BackHandler(enabled = true) { onCollapse() }
 
     Box(modifier = Modifier.fillMaxSize()) {
-      LiquidGlassBackdrop(artworkUrl = track.highResThumbnailUrl)
+      LiquidGlassBackdrop(artworkUrl = track.highResThumbnailUrl, tint = tint)
 
       Column(
         modifier =
@@ -298,6 +337,7 @@ fun PersistentYouTubeStageHost(
           LiquidGlassSurface(
             shape = CircleShape,
             glassAlpha = 0.46f,
+            tint = tint,
           ) {
             Column(
               horizontalAlignment = Alignment.CenterHorizontally,
@@ -380,6 +420,7 @@ fun PersistentYouTubeStageHost(
           LiquidGlassSurface(
             shape = RoundedCornerShape(28.dp),
             glassAlpha = 0.36f,
+            tint = tint,
             modifier =
               Modifier.fillMaxWidth()
                 .then(
@@ -438,6 +479,7 @@ fun PersistentYouTubeStageHost(
           shape = RoundedCornerShape(28.dp),
           emphasis = GlassEmphasis.Prominent,
           glassAlpha = 0.52f,
+          tint = tint,
           modifier = Modifier.fillMaxWidth(),
         ) {
           Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp)) {
@@ -476,7 +518,7 @@ fun PersistentYouTubeStageHost(
                 isScrubbing = false
               },
               valueRange = 0f..maxSec,
-              colors = liquidGlassSliderColors(),
+              colors = liquidGlassSliderColors(tint),
               modifier = Modifier.fillMaxWidth(),
             )
 
