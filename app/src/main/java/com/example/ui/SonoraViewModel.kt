@@ -12,6 +12,8 @@ import com.example.data.lyrics.LyricsRepository
 import com.example.data.cache.CachedTrackEntry
 import com.example.data.downloads.DownloadEntry
 import com.example.data.downloads.DownloadManager
+import com.example.data.history.HistoryRepository
+import com.example.data.history.HistoryState
 import com.example.data.library.LibraryRepository
 import com.example.data.library.LibraryState
 import com.example.data.model.AudioQuality
@@ -134,6 +136,13 @@ class SonoraViewModel(
 
   val libraryState: StateFlow<LibraryState> = libraryRepository.state
 
+  // Local play history: shared with the service side via PlaybackBridge, so
+  // confirmed plays recorded headless show up here without a reload.
+  private val historyRepository: HistoryRepository =
+    PlaybackBridge.historyRepository(appContext)
+
+  val historyState: StateFlow<HistoryState> = historyRepository.state
+
   private val _exploreState = MutableStateFlow(ExploreUiState())
   val exploreState: StateFlow<ExploreUiState> = _exploreState.asStateFlow()
 
@@ -181,6 +190,7 @@ class SonoraViewModel(
         queueController.crossfadeSeconds = settings.crossfadeSeconds
         downloadManager.quality = settings.audioQuality
         downloadManager.wifiOnly = settings.downloadsWifiOnly
+        historyRepository.setRecordingEnabled(settings.historyEnabled)
         applyAudioFx(settings)
       }
     }
@@ -458,6 +468,23 @@ class SonoraViewModel(
 
   fun setDownloadsWifiOnly(enabled: Boolean) {
     viewModelScope.launch { settingsRepo.setDownloadsWifiOnly(enabled) }
+  }
+
+  fun setHistoryEnabled(enabled: Boolean) {
+    // Apply at once so the very next confirmed play honours the toggle even
+    // before DataStore emits; the settings collector keeps it in sync and
+    // the repository persists the flag for headless starts.
+    historyRepository.setRecordingEnabled(enabled)
+    viewModelScope.launch { settingsRepo.setHistoryEnabled(enabled) }
+    showMessage(
+      if (enabled) "Historial activado: se registrarán tus reproducciones."
+      else "Historial pausado: no se registrará nada nuevo."
+    )
+  }
+
+  fun clearHistory() {
+    historyRepository.clear()
+    showMessage("Historial borrado")
   }
 
   fun removeCachedTrack(videoId: String) {

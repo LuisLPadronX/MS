@@ -72,6 +72,7 @@ fun SonoraAppRoot(viewModel: SonoraViewModel) {
   val cachedEntries by viewModel.cachedTracksState.collectAsStateWithLifecycle()
   val downloads by viewModel.downloadsState.collectAsStateWithLifecycle()
   val library by viewModel.libraryState.collectAsStateWithLifecycle()
+  val history by viewModel.historyState.collectAsStateWithLifecycle()
   val exploreState by viewModel.exploreState.collectAsStateWithLifecycle()
   val searchState by viewModel.searchState.collectAsStateWithLifecycle()
   val playerState by viewModel.playerState.collectAsStateWithLifecycle()
@@ -226,6 +227,9 @@ fun SonoraAppRoot(viewModel: SonoraViewModel) {
                     onRemoveTrackFromPlaylist = viewModel::removeTrackFromPlaylist,
                     downloads = downloads,
                     onDownloadTrack = viewModel::downloadTrack,
+                    history = history,
+                    onClearHistory = viewModel::clearHistory,
+                    onSetHistoryEnabled = viewModel::setHistoryEnabled,
                     bottomContentPadding = contentPadding,
                   )
                 SonoraTab.CACHE ->
@@ -253,6 +257,7 @@ fun SonoraAppRoot(viewModel: SonoraViewModel) {
                     onEqBandGain = viewModel::setEqBandGain,
                     onCrossfadeSeconds = viewModel::setCrossfadeSeconds,
                     onDownloadsWifiOnly = viewModel::setDownloadsWifiOnly,
+                    onHistoryEnabled = viewModel::setHistoryEnabled,
                     bottomContentPadding = contentPadding,
                   )
               }

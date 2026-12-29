@@ -2,6 +2,7 @@ package com.example.player
 
 import android.content.Context
 import com.example.data.cache.AudioCacheManager
+import com.example.data.history.HistoryRepository
 import com.example.data.model.AudioQuality
 import com.example.data.model.MusicTrack
 import com.example.ui.RepeatMode
@@ -64,6 +65,7 @@ class QueueController(
   private val appContext: Context,
   private val engine: YouTubePlayerEngine,
   private val audioCacheManager: AudioCacheManager,
+  private val historyRepository: HistoryRepository = HistoryRepository(appContext),
 ) {
 
   private val _state = MutableStateFlow(QueuePlaybackState())
@@ -88,6 +90,13 @@ class QueueController(
   private val shuffleHistory = ArrayDeque<Int>()
 
   private var consecutiveRestrictedErrors = 0
+
+  /**
+   * History counts once per queue start: quality/video-mode changes reload
+   * the same track in the engine and re-fire confirmation, and that must
+   * not inflate the count. Reset only by [startPlaybackAt].
+   */
+  private var historyRecordedForCurrentStart = false
 
   /** Natural-end crossfade length in seconds; 0 = off. Synced from settings. */
   @Volatile var crossfadeSeconds: Int = 0
@@ -129,6 +138,14 @@ class QueueController(
             _state.value.currentTrack?.takeIf { it.videoId == videoId }
               ?: _state.value.queue.firstOrNull { it.videoId == videoId }
           if (track != null) {
+            // History records here, on engine confirmation (audio actually
+            // sounding, once per load), never on tap or on a failed load.
+            // This controller lives service-side, so plays keep recording
+            // with no UI alive; the repository no-ops while paused.
+            if (!historyRecordedForCurrentStart) {
+              historyRecordedForCurrentStart = true
+              historyRepository.recordConfirmedPlay(track)
+            }
             audioCacheManager.recordPlaybackAndCacheIfEligible(
               track = track,
               streamUrl = cacheableUrl,
@@ -539,6 +556,7 @@ class QueueController(
     startAtSeconds: Long = 0L,
   ) {
     val track = queue.getOrNull(index) ?: return
+    historyRecordedForCurrentStart = false
     val isOffline = audioCacheManager.getOfflineFile(track.videoId) != null
     _state.update {
       it.copy(

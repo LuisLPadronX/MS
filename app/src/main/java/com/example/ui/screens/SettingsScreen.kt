@@ -58,6 +58,7 @@ fun SettingsScreen(
   onCrossfadeSeconds: (Int) -> Unit,
   bottomContentPadding: PaddingValues,
   onDownloadsWifiOnly: (Boolean) -> Unit = {},
+  onHistoryEnabled: (Boolean) -> Unit = {},
 ) {
   LazyColumn(
     contentPadding =
@@ -371,6 +372,48 @@ fun SettingsScreen(
               label = "Cualquier red",
               selected = !settings.downloadsWifiOnly,
               onClick = { onDownloadsWifiOnly(false) },
+            )
+          }
+        }
+      }
+    }
+
+    // Local play history (Recientes / Más escuchadas)
+    item {
+      LiquidGlassSurface(
+        shape = RoundedCornerShape(24.dp),
+        glassAlpha = 0.50f,
+        modifier = Modifier.fillMaxWidth().testTag("history_settings_card"),
+      ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+          Text(
+            text = "Historial local",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Spacer(modifier = Modifier.height(6.dp))
+          Text(
+            text =
+              "Recientes y Más escuchadas se guardan solo en este dispositivo, " +
+                "sin cuenta ni telemetría. En pausa no se registra ninguna " +
+                "reproducción nueva; lo ya guardado se borra desde Biblioteca.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Spacer(modifier = Modifier.height(12.dp))
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            LiquidGlassChip(
+              label = "Registrar",
+              selected = settings.historyEnabled,
+              onClick = { onHistoryEnabled(true) },
+            )
+            LiquidGlassChip(
+              label = "Pausado",
+              selected = !settings.historyEnabled,
+              onClick = { onHistoryEnabled(false) },
             )
           }
         }

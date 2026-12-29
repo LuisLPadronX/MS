@@ -9,6 +9,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.example.data.cache.AudioCacheManager
 import com.example.data.downloads.DownloadManager
+import com.example.data.history.HistoryRepository
 import com.example.ui.RepeatMode
 
 /**
@@ -36,6 +37,7 @@ object PlaybackBridge {
   @Volatile private var queueControllerInstance: QueueController? = null
   @Volatile private var equalizerInstance: EqualizerController? = null
   @Volatile private var downloadManagerInstance: DownloadManager? = null
+  @Volatile private var historyRepositoryInstance: HistoryRepository? = null
 
   @Synchronized
   fun audioCacheManager(context: Context): AudioCacheManager =
@@ -60,6 +62,7 @@ object PlaybackBridge {
           context.applicationContext,
           engine(context),
           audioCacheManager(context),
+          historyRepository(context),
         )
         .also { queueControllerInstance = it }
 
@@ -89,6 +92,20 @@ object PlaybackBridge {
           },
         )
         .also { downloadManagerInstance = it }
+
+  /**
+   * Local play history, process-wide: the queue records confirmed plays
+   * through it service-side and the UI observes the same instance, so
+   * Recientes/Más escuchadas stay live and recording survives UI death.
+   * Deliberately not dropped in [releaseEngine]: the next queue must keep
+   * writing to the same state the UI may still be observing.
+   */
+  @Synchronized
+  fun historyRepository(context: Context): HistoryRepository =
+    historyRepositoryInstance
+      ?: HistoryRepository(context.applicationContext).also {
+        historyRepositoryInstance = it
+      }
 
   /** Starts the service so the session exists before/with playback. */
   fun startService(context: Context) {
