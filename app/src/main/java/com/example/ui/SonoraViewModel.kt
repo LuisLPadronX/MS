@@ -53,6 +53,13 @@ data class PlayerUiState(
   val playerError: String? = null,
 )
 
+/**
+ * Snackbar event. The incrementing [id] makes two identical texts distinct
+ * values, so StateFlow re-emits and the UI shows the message again instead
+ * of conflating it with the previous one.
+ */
+data class SnackbarMessage(val text: String, val id: Long)
+
 data class ExploreUiState(
   val selectedGenre: MusicGenre = DEFAULT_GENRES.first(),
   val isLoading: Boolean = false,
@@ -109,8 +116,17 @@ class SonoraViewModel(
   private val _playerState = MutableStateFlow(PlayerUiState())
   val playerState: StateFlow<PlayerUiState> = _playerState.asStateFlow()
 
-  private val _snackbarMessage = MutableStateFlow<String?>(null)
-  val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+  private val _snackbarMessage = MutableStateFlow<SnackbarMessage?>(null)
+  val snackbarMessage: StateFlow<SnackbarMessage?> = _snackbarMessage.asStateFlow()
+  private var snackbarSequence = 0L
+
+  /**
+   * Indices played before the current one within the same queue, most recent
+   * last. Lets skipPrevious in shuffle return to the track that actually
+   * played before instead of the sequential neighbour. Cleared whenever the
+   * queue identity changes (new queue, removal, related expansion).
+   */
+  private val shuffleHistory = ArrayDeque<Int>()
 
   private var consecutiveRestrictedErrors = 0
   private var exploreJob: Job? = null
@@ -156,9 +172,12 @@ class SonoraViewModel(
             isHls = isHls,
           )
         }
-        // Prefetch the next track in queue so skipNext is instantaneous
+        // Prefetch the next track in queue so skipNext is instantaneous.
+        // Skipped in shuffle: the next track is not known yet, so resolving
+        // the sequential neighbour would spend data on a guess.
         val state = _playerState.value
-        val nextTrack = state.queue.getOrNull(state.currentIndex + 1)
+        val nextTrack =
+          if (state.shuffleEnabled) null else state.queue.getOrNull(state.currentIndex + 1)
         if (nextTrack != null) {
           playerEngine.prefetchNextTrack(nextTrack.videoId, settingsState.value.audioQuality)
         }
@@ -168,7 +187,8 @@ class SonoraViewModel(
         val canAutoAdvance =
           isEmbedRestricted &&
             consecutiveRestrictedErrors < 2 &&
-            state.currentIndex + 1 < state.queue.size
+            (state.currentIndex + 1 < state.queue.size ||
+              (state.shuffleEnabled && state.queue.size > 1))
         if (canAutoAdvance) {
           consecutiveRestrictedErrors++
           showMessage("Pista no disponible; pasando a la siguiente…")
@@ -239,10 +259,8 @@ class SonoraViewModel(
           _exploreState.update {
             it.copy(isLoading = false, tracks = tracks, error = null)
           }
-          // Pre-resolve the first track silently to speed up the user's first tap
-          tracks.firstOrNull()?.let { first ->
-            playerEngine.prefetchNextTrack(first.videoId, settingsState.value.audioQuality)
-          }
+          // No silent prefetch of the first track: resolving a stream for a
+          // genre the user may never play spends data without any tap.
         }
         .onFailure { err ->
           _exploreState.update {
@@ -315,14 +333,19 @@ class SonoraViewModel(
 
   fun playTrack(track: MusicTrack, queueTracks: List<MusicTrack> = emptyList()) {
     consecutiveRestrictedErrors = 0
+    shuffleHistory.clear()
+    // Dedupe by videoId: with duplicates every lookup resolves to the first
+    // index, so tapping the second copy would play (and highlight) the first.
     val effectiveQueue =
-      when {
-        queueTracks.isNotEmpty() -> {
-          if (queueTracks.any { it.videoId == track.videoId }) queueTracks
-          else listOf(track) + queueTracks
+      dedupeQueueByVideoId(
+        when {
+          queueTracks.isNotEmpty() -> {
+            if (queueTracks.any { it.videoId == track.videoId }) queueTracks
+            else listOf(track) + queueTracks
+          }
+          else -> listOf(track)
         }
-        else -> listOf(track)
-      }
+      )
     val idx = effectiveQueue.indexOfFirst { it.videoId == track.videoId }.coerceAtLeast(0)
     startPlaybackAt(effectiveQueue, idx)
 
@@ -332,7 +355,11 @@ class SonoraViewModel(
           if (related.isNotEmpty()) {
             _playerState.update { state ->
               if (state.currentTrack?.videoId == track.videoId && state.queue.size <= 1) {
-                state.copy(queue = listOf(track) + related, currentIndex = 0)
+                shuffleHistory.clear()
+                state.copy(
+                  queue = dedupeQueueByVideoId(listOf(track) + related),
+                  currentIndex = 0,
+                )
               } else {
                 state
               }
@@ -345,10 +372,18 @@ class SonoraViewModel(
 
   fun playQueueIndex(index: Int) {
     consecutiveRestrictedErrors = 0
-    val q = _playerState.value.queue
+    val state = _playerState.value
+    val q = state.queue
     if (index in q.indices) {
+      if (index != state.currentIndex) pushShuffleHistory(state.currentIndex)
       startPlaybackAt(q, index)
     }
+  }
+
+  private fun pushShuffleHistory(index: Int) {
+    if (index < 0) return
+    shuffleHistory.addLast(index)
+    while (shuffleHistory.size > MAX_SHUFFLE_HISTORY) shuffleHistory.removeFirst()
   }
 
   fun addToQueue(track: MusicTrack) {
@@ -368,6 +403,7 @@ class SonoraViewModel(
   fun removeFromQueue(index: Int) {
     val state = _playerState.value
     if (index !in state.queue.indices || index == state.currentIndex) return
+    shuffleHistory.clear()
     val newQueue = state.queue.toMutableList().apply { removeAt(index) }
     val newIndex = if (index < state.currentIndex) state.currentIndex - 1 else state.currentIndex
     _playerState.update { it.copy(queue = newQueue, currentIndex = newIndex) }
@@ -404,12 +440,14 @@ class SonoraViewModel(
   fun togglePlayPause() {
     val state = _playerState.value
     if (state.currentTrack == null) return
+    // Not optimistic: isPlaying only changes when the engine confirms the
+    // new state through onPlaybackStateChanged. Painting "playing" before
+    // the player actually starts hid buffering and failed resumes.
     if (state.isPlaying) {
       playerEngine.pause()
-      _playerState.update { it.copy(isPlaying = false) }
     } else {
+      _playerState.update { it.copy(playerError = null) }
       playerEngine.play()
-      _playerState.update { it.copy(isPlaying = true, playerError = null) }
     }
   }
 
@@ -423,14 +461,17 @@ class SonoraViewModel(
     if (state.queue.isEmpty()) return
     val nextIndex =
       when {
-        state.shuffleEnabled && state.queue.size > 1 -> {
-          val candidates = state.queue.indices.filter { it != state.currentIndex }
-          candidates.random()
-        }
+        state.shuffleEnabled && state.queue.size > 1 ->
+          nextShuffleIndex(
+            queueSize = state.queue.size,
+            currentIndex = state.currentIndex,
+            previousIndex = shuffleHistory.lastOrNull(),
+          ) ?: return
         state.currentIndex + 1 < state.queue.size -> state.currentIndex + 1
         state.repeatMode == RepeatMode.ALL -> 0
         else -> return
       }
+    if (nextIndex != state.currentIndex) pushShuffleHistory(state.currentIndex)
     startPlaybackAt(state.queue, nextIndex)
   }
 
@@ -441,12 +482,21 @@ class SonoraViewModel(
       seekTo(0L)
       return
     }
-    val prevIndex =
-      when {
-        state.currentIndex - 1 >= 0 -> state.currentIndex - 1
-        state.repeatMode == RepeatMode.ALL -> state.queue.lastIndex
-        else -> 0
+    // In shuffle, "previous" is the track that actually played before,
+    // not the sequential neighbour in the list.
+    if (state.shuffleEnabled && shuffleHistory.isNotEmpty()) {
+      val historyIndex = shuffleHistory.removeLast()
+      if (historyIndex in state.queue.indices && historyIndex != state.currentIndex) {
+        startPlaybackAt(state.queue, historyIndex)
+        return
       }
+    }
+    val prevIndex =
+      previousSequentialIndex(
+        queueSize = state.queue.size,
+        currentIndex = state.currentIndex,
+        repeatAll = state.repeatMode == RepeatMode.ALL,
+      )
     startPlaybackAt(state.queue, prevIndex)
   }
 
@@ -462,6 +512,7 @@ class SonoraViewModel(
 
   fun toggleShuffle() {
     _playerState.update { it.copy(shuffleEnabled = !it.shuffleEnabled) }
+    if (!_playerState.value.shuffleEnabled) shuffleHistory.clear()
   }
 
   fun cycleRepeatMode() {
@@ -495,7 +546,7 @@ class SonoraViewModel(
   }
 
   private fun showMessage(msg: String) {
-    _snackbarMessage.value = msg
+    _snackbarMessage.value = SnackbarMessage(text = msg, id = ++snackbarSequence)
   }
 
   override fun onCleared() {
@@ -508,5 +559,9 @@ class SonoraViewModel(
     controllerFuture?.let { MediaController.releaseFuture(it) }
     controllerFuture = null
     super.onCleared()
+  }
+
+  private companion object {
+    const val MAX_SHUFFLE_HISTORY = 100
   }
 }
