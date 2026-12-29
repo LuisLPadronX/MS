@@ -97,6 +97,14 @@ class QueueController(
   private var crossfadeArmedForVideoId: String? = null
   private var crossfadeAdvancing = false
 
+  // True-overlap state: the incoming index is chosen at prepare time (in
+  // shuffle it must be fixed before preloading), and promotion reloads it
+  // on the session player at the overlap position.
+  private var overlapPrepareJob: Job? = null
+  private var overlapPreparedForVideoId: String? = null
+  private var overlapNextIndex: Int? = null
+  private var overlapActive = false
+
 
   init {
     engine.callbacks =
@@ -349,11 +357,12 @@ class QueueController(
   }
 
   /**
-   * Arms the natural-end crossfade: fade the outgoing track over its last
-   * [crossfadeSeconds], advance, then fade the incoming one in. This is a
-   * volume-ramp transition on the single native player, not a true overlap:
-   * a second player would fight the session, cache confirmation and ticker,
-   * and needs device profiling before it is safe. Manual skips stay instant.
+   * Natural-end crossfade with true overlap: preload the incoming track on
+   * the engine's second player ~20 s before the end, then play both with
+   * equal-power ramps during the configured window and promote the incoming
+   * track onto the session player. If the incoming track is not ready when
+   * the window opens (slow resolve, HLS hiccup), degrade to the previous
+   * volume ramp instead of leaving a gap. Manual skips stay instant;
    * WebView/video mode never arms (no volume we own there).
    */
   private fun maybeArmCrossfade(positionSeconds: Long, durationSeconds: Long) {
@@ -367,6 +376,33 @@ class QueueController(
         shuffleEnabled = state.shuffleEnabled,
         repeatAll = state.repeatMode == RepeatMode.ALL,
       )
+    val prepare =
+      !state.isWebStageActive &&
+        CrossfadeMath.shouldPrepareOverlap(
+          positionSeconds = positionSeconds,
+          durationSeconds = durationSeconds,
+          crossfadeSeconds = crossfadeSeconds,
+          canAdvance = canAdvance,
+          repeatOne = state.repeatMode == RepeatMode.ONE,
+          isPlaying = state.isPlaying,
+        )
+    if (prepare && overlapPreparedForVideoId != track.videoId) {
+      val nextIndex = peekNextIndex(state) ?: return
+      val nextTrack = state.queue.getOrNull(nextIndex) ?: return
+      overlapPreparedForVideoId = track.videoId
+      overlapNextIndex = nextIndex
+      overlapPrepareJob?.cancel()
+      overlapPrepareJob =
+        scope.launch {
+          engine.prepareOverlap(
+            videoId = nextTrack.videoId,
+            quality = quality,
+            title = nextTrack.title,
+            artist = nextTrack.artist,
+            artworkUrl = nextTrack.highResThumbnailUrl,
+          )
+        }
+    }
     val arm =
       !state.isWebStageActive &&
         CrossfadeMath.shouldArm(
@@ -380,6 +416,29 @@ class QueueController(
     if (!arm) return
     crossfadeArmedForVideoId = track.videoId
     val remainingMs = ((durationSeconds - positionSeconds) * 1000L).coerceAtLeast(250L)
+    val nextIndex = overlapNextIndex ?: peekNextIndex(state)
+    val nextTrack = nextIndex?.let { state.queue.getOrNull(it) }
+    val overlapStarted =
+      nextTrack != null &&
+        engine.isOverlapReady(nextTrack.videoId) &&
+        engine.startOverlap(nextTrack.videoId)
+    if (overlapStarted && nextIndex != null) {
+      overlapActive = true
+      overlapNextIndex = nextIndex
+      engine.rampVolumeTo(0f, remainingMs)
+      engine.rampOverlapVolumeTo(1f, remainingMs)
+      crossfadeJob?.cancel()
+      crossfadeJob =
+        scope.launch {
+          delay(remainingMs)
+          promoteOverlap(track.videoId)
+        }
+      return
+    }
+    // Fallback: previous volume-ramp transition on the single player.
+    engine.stopOverlap()
+    overlapPreparedForVideoId = null
+    overlapNextIndex = null
     engine.rampVolumeTo(0f, remainingMs)
     crossfadeJob?.cancel()
     crossfadeJob =
@@ -400,15 +459,65 @@ class QueueController(
       }
   }
 
-  /** Cancels a pending crossfade and restores full volume. */
+  /** Next index without advancing; in shuffle the choice is made once here. */
+  private fun peekNextIndex(state: QueuePlaybackState): Int? =
+    when {
+      state.queue.isEmpty() -> null
+      state.shuffleEnabled && state.queue.size > 1 ->
+        nextShuffleIndex(
+          queueSize = state.queue.size,
+          currentIndex = state.currentIndex,
+          previousIndex = shuffleHistory.lastOrNull(),
+        )
+      state.currentIndex + 1 < state.queue.size -> state.currentIndex + 1
+      state.repeatMode == RepeatMode.ALL -> 0
+      else -> null
+    }
+
+  /**
+   * Ends the overlap: the incoming track reloads on the session player at
+   * the position it reached under the fade, so session, metadata, lyrics
+   * and ticker switch exactly once. The reload resolves from the offline
+   * file or the extractor cache the preload just warmed.
+   */
+  private fun promoteOverlap(outgoingVideoId: String) {
+    val state = _state.value
+    val nextIndex = overlapNextIndex
+    val position = engine.overlapPositionSeconds()
+    overlapActive = false
+    overlapPreparedForVideoId = null
+    overlapNextIndex = null
+    crossfadeArmedForVideoId = null
+    engine.stopOverlap()
+    engine.resetVolume()
+    if (state.currentTrack?.videoId != outgoingVideoId || nextIndex == null) return
+    if (nextIndex !in state.queue.indices) return
+    if (nextIndex != state.currentIndex) pushShuffleHistory(state.currentIndex)
+    startPlaybackAt(state.queue, nextIndex, startAtSeconds = position)
+  }
+
+  /** Cancels a pending/active crossfade and restores full volume. */
   private fun cancelCrossfade() {
     crossfadeJob?.cancel()
     crossfadeJob = null
+    overlapPrepareJob?.cancel()
+    overlapPrepareJob = null
+    overlapActive = false
+    overlapPreparedForVideoId = null
+    overlapNextIndex = null
     crossfadeArmedForVideoId = null
+    engine.stopOverlap()
     engine.resetVolume()
   }
 
   private fun handleTrackEnded() {
+    // Outgoing track ended inside the overlap window: promote now instead
+    // of advancing past the incoming track that is already sounding.
+    if (overlapActive) {
+      crossfadeJob?.cancel()
+      _state.value.currentTrack?.videoId?.let { promoteOverlap(it) }
+      return
+    }
     val state = _state.value
     if (state.repeatMode == RepeatMode.ONE && state.currentTrack != null) {
       seekTo(0L)
@@ -424,7 +533,11 @@ class QueueController(
     while (shuffleHistory.size > MAX_SHUFFLE_HISTORY) shuffleHistory.removeFirst()
   }
 
-  private fun startPlaybackAt(queue: List<MusicTrack>, index: Int) {
+  private fun startPlaybackAt(
+    queue: List<MusicTrack>,
+    index: Int,
+    startAtSeconds: Long = 0L,
+  ) {
     val track = queue.getOrNull(index) ?: return
     val isOffline = audioCacheManager.getOfflineFile(track.videoId) != null
     _state.update {
@@ -435,7 +548,7 @@ class QueueController(
         isBuffering = !isOffline,
         isPlaying = false,
         isOfflineCachePlayback = isOffline,
-        positionSeconds = 0L,
+        positionSeconds = startAtSeconds,
         durationSeconds = track.durationSeconds,
         playerError = null,
       )
@@ -445,7 +558,7 @@ class QueueController(
       videoId = track.videoId,
       videoMode = videoMode,
       quality = quality,
-      startAtSeconds = 0L,
+      startAtSeconds = startAtSeconds,
       title = track.title,
       artist = track.artist,
       artworkUrl = track.highResThumbnailUrl,

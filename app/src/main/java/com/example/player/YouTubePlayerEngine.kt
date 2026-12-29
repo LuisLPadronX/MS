@@ -195,6 +195,166 @@ class YouTubePlayerEngine(
     exoPlayer.volume = 1f
   }
 
+  // ---- True-overlap crossfade (second player) ----
+  //
+  // The overlap player preloads the incoming track and plays it under the
+  // outgoing one with equal-power ramps. It shares the main player's audio
+  // session id so the system equalizer shapes both, and it never requests
+  // audio focus (the main player owns it). The media session keeps pointing
+  // at the main player: at promotion the queue reloads the incoming track
+  // there at the overlap position, so notification/metadata/lyrics switch
+  // once, at the end of the window, instead of mid-fade.
+  private var overlapPlayer: ExoPlayer? = null
+  private var overlapVideoId: String? = null
+  @Volatile private var overlapReady = false
+  private var overlapRampToken = 0
+
+  private fun obtainOverlapPlayer(): ExoPlayer =
+    overlapPlayer
+      ?: ExoPlayer.Builder(appContext)
+        .setLoadControl(fastLoadControl)
+        .setMediaSourceFactory(DefaultMediaSourceFactory(defaultDataSourceFactory))
+        .setAudioAttributes(
+          AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build(),
+          /* handleAudioFocus= */ false,
+        )
+        .setHandleAudioBecomingNoisy(false)
+        .build()
+        .also { player ->
+          // Same session as the main player: one equalizer for both.
+          runCatching { player.audioSessionId = exoPlayer.audioSessionId }
+          player.volume = 0f
+          player.addListener(
+            object : Player.Listener {
+              override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) overlapReady = true
+              }
+            }
+          )
+          overlapPlayer = player
+        }
+
+  /**
+   * Preloads [videoId] on the overlap player (offline file first, then the
+   * same proxy/direct resolution as normal playback). Returns false when
+   * nothing playable resolved; the caller then falls back to the volume
+   * ramp. Playback does not start until [startOverlap].
+   */
+  suspend fun prepareOverlap(
+    videoId: String,
+    quality: AudioQuality,
+    title: String? = null,
+    artist: String? = null,
+    artworkUrl: String? = null,
+  ): Boolean {
+    if (overlapVideoId == videoId && overlapReady) return true
+    val metadata =
+      MediaMetadata.Builder()
+        .setTitle(title)
+        .setArtist(artist)
+        .setArtworkUri(artworkUrl?.let { Uri.parse(it) })
+        .build()
+    val mediaItem: MediaItem =
+      audioCacheManager.getOfflineFile(videoId)?.let { file ->
+        MediaItem.Builder()
+          .setUri(Uri.fromFile(file))
+          .setMediaMetadata(metadata)
+          .build()
+      }
+        ?: when (val resolved = streamProxyServer.resolvePlaybackTarget(videoId, quality)) {
+          is ProxyResolutionResult.LocalFile ->
+            MediaItem.Builder()
+              .setUri(Uri.fromFile(resolved.file))
+              .setMediaMetadata(metadata)
+              .build()
+          is ProxyResolutionResult.ProxyStream ->
+            MediaItem.Builder()
+              .setUri(resolved.proxyUrl)
+              .setMediaMetadata(metadata)
+              .build()
+          is ProxyResolutionResult.DirectHls ->
+            MediaItem.Builder()
+              .setUri(resolved.hlsUrl)
+              .setMimeType(MimeTypes.APPLICATION_M3U8)
+              .setMediaMetadata(metadata)
+              .build()
+          ProxyResolutionResult.Unavailable -> return false
+        }
+    overlapVideoId = videoId
+    overlapReady = false
+    mainHandler.post {
+      val player = obtainOverlapPlayer()
+      player.stop()
+      player.clearMediaItems()
+      player.volume = 0f
+      player.setMediaItem(mediaItem)
+      player.playWhenReady = false
+      player.prepare()
+    }
+    return true
+  }
+
+  fun isOverlapReady(videoId: String): Boolean =
+    overlapVideoId == videoId && overlapReady
+
+  /** Starts the preloaded overlap track at volume 0; ramp it up after. */
+  fun startOverlap(videoId: String): Boolean {
+    if (overlapVideoId != videoId) return false
+    val player = overlapPlayer ?: return false
+    mainHandler.post {
+      player.volume = 0f
+      player.playWhenReady = true
+      player.play()
+    }
+    return true
+  }
+
+  fun rampOverlapVolumeTo(target: Float, durationMs: Long) {
+    val player = overlapPlayer ?: return
+    val token = ++overlapRampToken
+    if (durationMs <= 0L) {
+      player.volume = target.coerceIn(0f, 1f)
+      return
+    }
+    val startVolume = player.volume
+    val startAt = System.currentTimeMillis()
+    val ramp =
+      object : Runnable {
+        override fun run() {
+          if (token != overlapRampToken) return
+          val progress =
+            ((System.currentTimeMillis() - startAt).toFloat() / durationMs).coerceIn(0f, 1f)
+          val shaped =
+            if (target < startVolume) CrossfadeMath.fadeOutGain(progress)
+            else CrossfadeMath.fadeInGain(progress)
+          player.volume =
+            (startVolume + (target - startVolume) * shaped).coerceIn(0f, 1f)
+          if (progress < 1f) mainHandler.postDelayed(this, 50L)
+        }
+      }
+    mainHandler.post(ramp)
+  }
+
+  fun overlapPositionSeconds(): Long =
+    ((overlapPlayer?.currentPosition ?: 0L) / 1000L).coerceAtLeast(0L)
+
+  /** Stops and clears the overlap player; safe to call any time. */
+  fun stopOverlap() {
+    overlapRampToken++
+    overlapVideoId = null
+    overlapReady = false
+    val player = overlapPlayer ?: return
+    mainHandler.post {
+      player.pause()
+      player.stop()
+      player.clearMediaItems()
+      player.volume = 0f
+    }
+  }
+
   private var activeVideoId: String? = null
   private var useWebVideoMode = false
   private var currentQuality = AudioQuality.HIGH
@@ -531,6 +691,9 @@ class YouTubePlayerEngine(
   }
 
   fun destroy() {
+    stopOverlap()
+    overlapPlayer?.release()
+    overlapPlayer = null
     volumeRamp?.let { mainHandler.removeCallbacks(it) }
     loadJob?.cancel()
     prefetchJob?.cancel()

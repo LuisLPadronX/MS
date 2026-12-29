@@ -327,7 +327,7 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxWidth(),
           )
           Text(
-            text = "Suaviza el final natural de cada pista. Los saltos manuales siguen siendo instantáneos.",
+            text = "Solapa el final natural de cada pista con el inicio de la siguiente. Los saltos manuales siguen siendo instantáneos.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )

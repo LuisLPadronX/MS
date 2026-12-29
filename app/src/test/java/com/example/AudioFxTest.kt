@@ -58,4 +58,30 @@ class AudioFxTest {
     assertFalse(arm(playing = false))
     assertFalse(arm(position = 5, duration = 8))
   }
+
+  @Test
+  fun shouldPrepareOverlap_earlierThanArm() {
+    fun prepare(
+      position: Long = 160,
+      duration: Long = 180,
+      crossfade: Int = 6,
+      canAdvance: Boolean = true,
+      repeatOne: Boolean = false,
+      playing: Boolean = true,
+    ) =
+      CrossfadeMath.shouldPrepareOverlap(
+        position, duration, crossfade, canAdvance, repeatOne, playing
+      )
+
+    // 20 s remaining: prepare yes, arm not yet.
+    assertTrue(prepare())
+    assertFalse(
+      CrossfadeMath.shouldArm(160, 180, 6, true, false, true)
+    )
+    assertFalse(prepare(position = 100))
+    assertFalse(prepare(crossfade = 0))
+    assertFalse(prepare(canAdvance = false))
+    assertFalse(prepare(repeatOne = true))
+    assertFalse(prepare(playing = false))
+  }
 }
