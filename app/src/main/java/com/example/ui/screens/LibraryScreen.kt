@@ -22,6 +22,8 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -42,11 +44,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.downloads.DownloadEntry
+import com.example.data.history.HistoryEntry
+import com.example.data.history.HistoryState
 import com.example.data.library.LibraryState
 import com.example.data.library.LocalPlaylist
 import com.example.data.model.MusicTrack
 import com.example.ui.PlayerUiState
 import com.example.ui.components.LiquidGlassButton
+import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.LiquidGlassIconButton
 import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.LiquidGlassTextButton
@@ -73,12 +78,16 @@ fun LibraryScreen(
   onRemoveTrackFromPlaylist: (String, String) -> Unit,
   downloads: List<DownloadEntry> = emptyList(),
   onDownloadTrack: (MusicTrack) -> Unit = {},
+  history: HistoryState = HistoryState(),
+  onClearHistory: () -> Unit = {},
+  onSetHistoryEnabled: (Boolean) -> Unit = {},
   bottomContentPadding: PaddingValues,
 ) {
   var showCreateDialog by remember { mutableStateOf(false) }
   var renameTarget by remember { mutableStateOf<LocalPlaylist?>(null) }
   var deleteTarget by remember { mutableStateOf<LocalPlaylist?>(null) }
   var expandedPlaylistId by remember { mutableStateOf<String?>(null) }
+  var showClearHistoryDialog by remember { mutableStateOf(false) }
 
   if (showCreateDialog) {
     PlaylistNameDialog(
@@ -127,6 +136,32 @@ fun LibraryScreen(
       },
       dismissButton = {
         LiquidGlassTextButton(label = "Cancelar", onClick = { deleteTarget = null })
+      },
+    )
+  }
+
+  if (showClearHistoryDialog) {
+    AlertDialog(
+      onDismissRequest = { showClearHistoryDialog = false },
+      containerColor = liquidGlassMenuContainerColor(),
+      title = { Text("Borrar historial") },
+      text = {
+        Text(
+          "Se borrarán Recientes y Más escuchadas de este dispositivo. " +
+            "Favoritos, playlists y descargas no se tocan."
+        )
+      },
+      confirmButton = {
+        LiquidGlassTextButton(
+          label = "Borrar",
+          onClick = {
+            showClearHistoryDialog = false
+            onClearHistory()
+          },
+        )
+      },
+      dismissButton = {
+        LiquidGlassTextButton(label = "Cancelar", onClick = { showClearHistoryDialog = false })
       },
     )
   }
@@ -210,6 +245,121 @@ fun LibraryScreen(
           onAddToPlaylist = { playlistId -> onAddTrackToPlaylist(track, playlistId) },
           onCreatePlaylistWithTrack = { name -> onCreatePlaylistWithTrack(track, name) },
           modifier = Modifier.padding(horizontal = 20.dp),
+        )
+      }
+    }
+
+
+    item {
+      LibrarySectionHeader(
+        title = "Recientes",
+        subtitle =
+          when {
+            !history.recordingEnabled -> "Registro pausado"
+            history.entries.isEmpty() -> "Sin reproducciones todavía"
+            history.entries.size == 1 -> "1 pista"
+            else -> "${history.entries.size} pistas"
+          },
+        playEnabled = history.entries.isNotEmpty(),
+        onPlayAll = {
+          val recent = history.recentTracks()
+          recent.firstOrNull()?.let { onPlayTrack(it, recent) }
+        },
+        icon = Icons.Rounded.History,
+      )
+    }
+
+    item {
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+      ) {
+        LiquidGlassChip(
+          label = "Registrar",
+          selected = history.recordingEnabled,
+          onClick = { onSetHistoryEnabled(true) },
+        )
+        LiquidGlassChip(
+          label = "Pausado",
+          selected = !history.recordingEnabled,
+          onClick = { onSetHistoryEnabled(false) },
+        )
+        if (history.entries.isNotEmpty()) {
+          LiquidGlassChip(
+            label = "Borrar historial",
+            selected = false,
+            onClick = { showClearHistoryDialog = true },
+          )
+        }
+      }
+    }
+
+    if (history.entries.isEmpty()) {
+      item {
+        LibraryEmptyState(
+          title =
+            if (history.recordingEnabled) "Lo que suene aparecerá aquí"
+            else "Historial en pausa",
+          body =
+            if (history.recordingEnabled) {
+              "Cada pista que suene de verdad se guarda en Recientes, " +
+                "solo en tu teléfono y sin salir de él."
+            } else {
+              "Mientras esté pausado no se registra ninguna reproducción. " +
+                "Activa «Registrar» cuando quieras retomarlo."
+            },
+        )
+      }
+    } else {
+      items(history.entries.take(RECENT_SHOWN_LIMIT), key = { "recent_${it.track.videoId}" }) { entry ->
+        HistoryTrackRow(
+          entry = entry,
+          caption = historyCaption(entry),
+          library = library,
+          playerState = playerState,
+          downloads = downloads,
+          onPlayClick = { onPlayTrack(entry.track, history.recentTracks()) },
+          onAddToQueue = { onAddToQueue(entry.track) },
+          onDownloadTrack = onDownloadTrack,
+          onToggleFavorite = onToggleFavorite,
+          onAddTrackToPlaylist = onAddTrackToPlaylist,
+          onCreatePlaylistWithTrack = onCreatePlaylistWithTrack,
+        )
+      }
+    }
+
+    if (history.entries.isNotEmpty()) {
+      item {
+        LibrarySectionHeader(
+          title = "Más escuchadas",
+          subtitle = "Por reproducciones confirmadas",
+          playEnabled = true,
+          onPlayAll = {
+            val top = history.mostPlayed().map { it.track }
+            top.firstOrNull()?.let { onPlayTrack(it, top) }
+          },
+          icon = Icons.Rounded.TrendingUp,
+        )
+      }
+
+      items(history.mostPlayed(MOST_PLAYED_SHOWN_LIMIT), key = { "top_${it.track.videoId}" }) { entry ->
+        HistoryTrackRow(
+          entry = entry,
+          caption =
+            if (entry.playCount == 1) "1 reproducción"
+            else "${entry.playCount} reproducciones",
+          library = library,
+          playerState = playerState,
+          downloads = downloads,
+          onPlayClick = {
+            onPlayTrack(entry.track, history.mostPlayed().map { it.track })
+          },
+          onAddToQueue = { onAddToQueue(entry.track) },
+          onDownloadTrack = onDownloadTrack,
+          onToggleFavorite = onToggleFavorite,
+          onAddTrackToPlaylist = onAddTrackToPlaylist,
+          onCreatePlaylistWithTrack = onCreatePlaylistWithTrack,
         )
       }
     }
@@ -357,14 +507,16 @@ private fun LibrarySectionHeader(
   subtitle: String,
   playEnabled: Boolean,
   onPlayAll: () -> Unit,
+  icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
 ) {
   Row(
     verticalAlignment = Alignment.CenterVertically,
     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
   ) {
-    if (title == "Favoritos") {
+    val headerIcon = icon ?: if (title == "Favoritos") Icons.Rounded.Favorite else null
+    if (headerIcon != null) {
       Icon(
-        imageVector = Icons.Rounded.Favorite,
+        imageVector = headerIcon,
         contentDescription = null,
         tint = MaterialTheme.colorScheme.primary,
       )
@@ -472,4 +624,69 @@ private fun PlaylistNameDialog(
       LiquidGlassTextButton(label = "Cancelar", onClick = onDismiss)
     },
   )
+}
+
+private const val RECENT_SHOWN_LIMIT = 20
+private const val MOST_PLAYED_SHOWN_LIMIT = 10
+
+/** "3 reproducciones · hoy" style caption for a Recientes row. */
+private fun historyCaption(entry: HistoryEntry): String {
+  val plays =
+    if (entry.playCount == 1) "1 reproducción" else "${entry.playCount} reproducciones"
+  val whenText = relativeDayText(entry.lastPlayedAtEpochMs)
+  return if (whenText.isEmpty()) plays else "$plays · $whenText"
+}
+
+private fun relativeDayText(epochMs: Long): String {
+  if (epochMs <= 0L) return ""
+  val elapsedMs = System.currentTimeMillis() - epochMs
+  val dayMs = 24L * 60L * 60L * 1000L
+  return when {
+    elapsedMs < 60L * 60L * 1000L -> "hace un rato"
+    elapsedMs < dayMs -> "hoy"
+    elapsedMs < 2L * dayMs -> "ayer"
+    elapsedMs < 7L * dayMs -> "hace ${elapsedMs / dayMs} días"
+    elapsedMs < 30L * dayMs -> "hace ${elapsedMs / (7L * dayMs)} sem."
+    else -> "hace tiempo"
+  }
+}
+
+/** Track row with a small history caption underneath, all in glass. */
+@Composable
+private fun HistoryTrackRow(
+  entry: HistoryEntry,
+  caption: String,
+  library: LibraryState,
+  playerState: PlayerUiState,
+  downloads: List<DownloadEntry>,
+  onPlayClick: () -> Unit,
+  onAddToQueue: () -> Unit,
+  onDownloadTrack: (MusicTrack) -> Unit,
+  onToggleFavorite: (MusicTrack) -> Unit,
+  onAddTrackToPlaylist: (MusicTrack, String) -> Unit,
+  onCreatePlaylistWithTrack: (MusicTrack, String) -> Unit,
+) {
+  val track = entry.track
+  Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+    TrackRowCard(
+      track = track,
+      isCurrentTrack = playerState.currentTrack?.videoId == track.videoId,
+      isPlaying = playerState.isPlaying,
+      onPlayClick = onPlayClick,
+      onAddToQueue = onAddToQueue,
+      downloadStatus = downloads.firstOrNull { it.track.videoId == track.videoId }?.status,
+      onDownloadClick = { onDownloadTrack(track) },
+      isFavorite = library.isFavorite(track.videoId),
+      onToggleFavorite = { onToggleFavorite(track) },
+      playlists = library.playlists,
+      onAddToPlaylist = { playlistId -> onAddTrackToPlaylist(track, playlistId) },
+      onCreatePlaylistWithTrack = { name -> onCreatePlaylistWithTrack(track, name) },
+    )
+    Text(
+      text = caption,
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier = Modifier.padding(start = 12.dp, top = 4.dp),
+    )
+  }
 }

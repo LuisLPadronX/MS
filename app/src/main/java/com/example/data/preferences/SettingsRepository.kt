@@ -28,11 +28,14 @@ data class SonoraSettings(
   val crossfadeSeconds: Int = 0,
   /** Explicit downloads wait for an unmetered connection when true. */
   val downloadsWifiOnly: Boolean = false,
+  /** Confirmed plays are recorded in the local history when true. */
+  val historyEnabled: Boolean = true,
 )
 
 /**
- * Persists strictly UI and audio-stream quality preferences. No songs, playlists, favorites,
- * downloads, or playback history are ever saved.
+ * Persists UI/audio preferences only. Songs, favorites, playlists, downloads
+ * and play history live in their own private on-device files, never here
+ * and never off the device.
  */
 class SettingsRepository(private val context: Context) {
   private val themeKey = stringPreferencesKey("theme_mode")
@@ -42,6 +45,7 @@ class SettingsRepository(private val context: Context) {
   private val eqGainsKey = stringPreferencesKey("eq_gains_mb")
   private val crossfadeKey = intPreferencesKey("crossfade_seconds")
   private val downloadsWifiOnlyKey = booleanPreferencesKey("downloads_wifi_only")
+  private val historyEnabledKey = booleanPreferencesKey("history_enabled")
 
   val settingsFlow: Flow<SonoraSettings> =
     context.sonoraSettingsDataStore.data.map { prefs ->
@@ -63,6 +67,7 @@ class SettingsRepository(private val context: Context) {
             ?: emptyList(),
         crossfadeSeconds = (prefs[crossfadeKey] ?: 0).coerceIn(0, 12),
         downloadsWifiOnly = prefs[downloadsWifiOnlyKey] ?: false,
+        historyEnabled = prefs[historyEnabledKey] ?: true,
       )
     }
 
@@ -101,6 +106,12 @@ class SettingsRepository(private val context: Context) {
   suspend fun setDownloadsWifiOnly(enabled: Boolean) {
     context.sonoraSettingsDataStore.edit { prefs ->
       prefs[downloadsWifiOnlyKey] = enabled
+    }
+  }
+
+  suspend fun setHistoryEnabled(enabled: Boolean) {
+    context.sonoraSettingsDataStore.edit { prefs ->
+      prefs[historyEnabledKey] = enabled
     }
   }
 }
