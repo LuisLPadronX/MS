@@ -1,6 +1,9 @@
 package com.example.ui
 
 import android.content.Context
+import androidx.core.content.ContextCompat
+import androidx.media3.session.MediaController
+import com.google.common.util.concurrent.ListenableFuture
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.cache.AudioCacheManager
@@ -11,6 +14,8 @@ import com.example.data.model.ThemeMode
 import com.example.data.preferences.SettingsRepository
 import com.example.data.preferences.SonoraSettings
 import com.example.data.repository.YouTubeMusicRepository
+import com.example.player.EngineCallbacks
+import com.example.player.PlaybackBridge
 import com.example.player.YouTubePlayerEngine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -77,9 +82,14 @@ val DEFAULT_GENRES =
 class SonoraViewModel(
   private val settingsRepo: SettingsRepository,
   private val youtubeRepo: YouTubeMusicRepository,
-  private val audioCacheManager: AudioCacheManager,
   appContext: Context,
 ) : ViewModel() {
+
+  private val appContext: Context = appContext.applicationContext
+
+  // Single process-wide cache manager, shared with PlaybackService.
+  private val audioCacheManager: AudioCacheManager =
+    PlaybackBridge.audioCacheManager(this.appContext)
 
   val settingsState: StateFlow<SonoraSettings> =
     settingsRepo.settingsFlow.stateIn(
@@ -106,11 +116,21 @@ class SonoraViewModel(
   private var exploreJob: Job? = null
   private var searchJob: Job? = null
 
-  val playerEngine: YouTubePlayerEngine =
-    YouTubePlayerEngine(
-      context = appContext.applicationContext,
-      audioCacheManager = audioCacheManager,
-      onReadyChanged = { ready -> _playerState.update { it.copy(isEngineReady = ready) } },
+  /**
+   * Engine owned by PlaybackService via PlaybackBridge (Fase 2B). The UI
+   * registers callbacks and drives loading/queue; the service owns the
+   * session, notification and background lifetime.
+   */
+  val playerEngine: YouTubePlayerEngine = PlaybackBridge.engine(appContext)
+
+  private var controllerFuture: ListenableFuture<MediaController>? = null
+
+  init {
+    PlaybackBridge.onSkipNext = { skipNext() }
+    PlaybackBridge.onSkipPrevious = { skipPrevious() }
+    playerEngine.callbacks =
+      EngineCallbacks(
+        onReadyChanged = { ready -> _playerState.update { it.copy(isEngineReady = ready) } },
       onPlaybackStateChanged = { playing, buffering ->
         if (playing) consecutiveRestrictedErrors = 0
         _playerState.update { it.copy(isPlaying = playing, isBuffering = buffering) }
@@ -159,13 +179,32 @@ class SonoraViewModel(
           }
         }
       },
-      onWebStageActiveChanged = { active ->
-        _playerState.update { it.copy(isWebStageActive = active) }
-      },
-    )
-
-  init {
+        onWebStageActiveChanged = { active ->
+          _playerState.update { it.copy(isWebStageActive = active) }
+        },
+      )
+    connectMediaController()
     loadGenre(DEFAULT_GENRES.first())
+  }
+
+  /**
+   * Binds to PlaybackService through a MediaController. The controller is
+   * what lets Media3 start the service, post the media notification and
+   * promote it to foreground when playback begins. Transport state still
+   * reaches the UI through EngineCallbacks.
+   */
+  private fun connectMediaController() {
+    PlaybackBridge.startService(appContext)
+    val future =
+      MediaController.Builder(appContext, PlaybackBridge.sessionToken(appContext)).buildAsync()
+    controllerFuture = future
+    future.addListener(
+      {
+        runCatching { future.get() }
+          .onSuccess { _playerState.update { it.copy(isEngineReady = true) } }
+      },
+      ContextCompat.getMainExecutor(appContext),
+    )
   }
 
   fun setThemeMode(mode: ThemeMode) {
@@ -350,11 +389,15 @@ class SonoraViewModel(
         playerError = null,
       )
     }
+    PlaybackBridge.startService(appContext)
     playerEngine.loadTrack(
       videoId = track.videoId,
       videoMode = _playerState.value.isVideoMode,
       quality = settingsState.value.audioQuality,
       startAtSeconds = 0L,
+      title = track.title,
+      artist = track.artist,
+      artworkUrl = track.highResThumbnailUrl,
     )
   }
 
@@ -456,7 +499,14 @@ class SonoraViewModel(
   }
 
   override fun onCleared() {
+    // The engine belongs to PlaybackService now: unregister UI callbacks and
+    // release the controller, but never destroy the player here or
+    // background playback would die with the UI.
+    playerEngine.callbacks = EngineCallbacks()
+    PlaybackBridge.onSkipNext = null
+    PlaybackBridge.onSkipPrevious = null
+    controllerFuture?.let { MediaController.releaseFuture(it) }
+    controllerFuture = null
     super.onCleared()
-    playerEngine.destroy()
   }
 }
