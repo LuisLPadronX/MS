@@ -199,7 +199,10 @@ class YouTubePlayerEngine(
               val curSec = (exoPlayer.currentPosition / 1000L).coerceAtLeast(0L)
               onProgressChanged(curSec, durSec)
               onPlaybackStateChanged(exoPlayer.isPlaying, false)
-              confirmPlaybackOnce()
+              // No confirmPlaybackOnce() here: STATE_READY also fires while
+              // paused, and counting that as a play inflated the play count
+              // and triggered caching for a track never actually heard.
+              // Confirmation happens in onIsPlayingChanged(true).
               if (exoPlayer.isPlaying) startTicker()
             }
             Player.STATE_ENDED -> {
@@ -448,6 +451,10 @@ class YouTubePlayerEngine(
       onPlaybackStateChanged(false, false)
     } else {
       evalJs("if (window.sonoraPause) window.sonoraPause();")
+      // Report paused immediately, like the native path: the UI no longer
+      // paints pause optimistically, and a dead JS bridge must not leave
+      // it stuck showing "playing".
+      onPlaybackStateChanged(false, false)
     }
   }
 

@@ -77,9 +77,11 @@ fun SonoraAppRoot(viewModel: SonoraViewModel) {
   var selectedTab by remember { mutableStateOf(SonoraTab.EXPLORE) }
   val snackbarHostState = remember { SnackbarHostState() }
 
-  LaunchedEffect(snackbarMessage) {
+  // Keyed by message id: identical texts are distinct events and must show
+  // again instead of being conflated with the previous snackbar.
+  LaunchedEffect(snackbarMessage?.id) {
     val msg = snackbarMessage ?: return@LaunchedEffect
-    snackbarHostState.showSnackbar(msg)
+    snackbarHostState.showSnackbar(msg.text)
     viewModel.clearSnackbar()
   }
 
