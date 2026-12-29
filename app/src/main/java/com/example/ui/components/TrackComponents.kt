@@ -22,16 +22,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Downloading
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlaylistRemove
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.downloads.DownloadStatus
+import com.example.data.library.LocalPlaylist
 import com.example.data.model.MusicTrack
 
 fun formatDurationSeconds(seconds: Long): String {
@@ -75,9 +84,59 @@ fun TrackRowCard(
   modifier: Modifier = Modifier,
   downloadStatus: DownloadStatus? = null,
   onDownloadClick: () -> Unit = {},
+  isFavorite: Boolean = false,
+  onToggleFavorite: () -> Unit = {},
+  playlists: List<LocalPlaylist> = emptyList(),
+  onAddToPlaylist: (String) -> Unit = {},
+  onCreatePlaylistWithTrack: (String) -> Unit = {},
+  onRemoveFromPlaylist: (() -> Unit)? = null,
 ) {
   val context = LocalContext.current
   var menuExpanded by remember { mutableStateOf(false) }
+  var playlistMenuExpanded by remember { mutableStateOf(false) }
+  var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+
+  if (showCreatePlaylistDialog) {
+    var playlistName by remember { mutableStateOf("") }
+    AlertDialog(
+      onDismissRequest = { showCreatePlaylistDialog = false },
+      containerColor = liquidGlassMenuContainerColor(),
+      title = { Text("Nueva playlist") },
+      text = {
+        OutlinedTextField(
+          value = playlistName,
+          onValueChange = { playlistName = it },
+          singleLine = true,
+          placeholder = { Text("Nombre de la playlist") },
+          shape = RoundedCornerShape(16.dp),
+          colors =
+            OutlinedTextFieldDefaults.colors(
+              focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+              unfocusedBorderColor = Color.Transparent,
+              focusedContainerColor = Color.Transparent,
+              unfocusedContainerColor = Color.Transparent,
+            ),
+          modifier = Modifier.fillMaxWidth().testTag("track_create_playlist_input"),
+        )
+      },
+      confirmButton = {
+        LiquidGlassTextButton(
+          label = "Crear",
+          enabled = playlistName.isNotBlank(),
+          onClick = {
+            showCreatePlaylistDialog = false
+            onCreatePlaylistWithTrack(playlistName)
+          },
+        )
+      },
+      dismissButton = {
+        LiquidGlassTextButton(
+          label = "Cancelar",
+          onClick = { showCreatePlaylistDialog = false },
+        )
+      },
+    )
+  }
 
   LiquidGlassSurface(
     shape = RoundedCornerShape(18.dp),
@@ -167,6 +226,19 @@ fun TrackRowCard(
       }
 
       LiquidGlassIconButton(
+        onClick = onToggleFavorite,
+        icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+        contentDescription =
+          if (isFavorite) "Quitar de favoritos" else "Añadir a favoritos",
+        tint =
+          if (isFavorite) MaterialTheme.colorScheme.primary
+          else MaterialTheme.colorScheme.onSurfaceVariant,
+        highlighted = isFavorite,
+        size = 44.dp,
+        modifier = Modifier.testTag("favorite_toggle_${track.videoId}"),
+      )
+
+      LiquidGlassIconButton(
         onClick = onAddToQueue,
         icon = Icons.AutoMirrored.Rounded.QueueMusic,
         contentDescription = "Agregar a la cola",
@@ -231,6 +303,43 @@ fun TrackRowCard(
             },
           )
           DropdownMenuItem(
+            text = {
+              Text(if (isFavorite) "Quitar de favoritos" else "Añadir a favoritos")
+            },
+            leadingIcon = {
+              Icon(
+                if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                contentDescription = null,
+              )
+            },
+            onClick = {
+              menuExpanded = false
+              onToggleFavorite()
+            },
+          )
+          DropdownMenuItem(
+            text = { Text("Añadir a playlist") },
+            leadingIcon = {
+              Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null)
+            },
+            onClick = {
+              menuExpanded = false
+              playlistMenuExpanded = true
+            },
+          )
+          if (onRemoveFromPlaylist != null) {
+            DropdownMenuItem(
+              text = { Text("Quitar de esta playlist") },
+              leadingIcon = {
+                Icon(Icons.Rounded.PlaylistRemove, contentDescription = null)
+              },
+              onClick = {
+                menuExpanded = false
+                onRemoveFromPlaylist()
+              },
+            )
+          }
+          DropdownMenuItem(
             text = { Text("Abrir en YouTube") },
             leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null) },
             onClick = {
@@ -241,6 +350,40 @@ fun TrackRowCard(
                   Uri.parse("https://www.youtube.com/watch?v=${track.videoId}"),
                 )
               runCatching { context.startActivity(intent) }
+            },
+          )
+        }
+        DropdownMenu(
+          expanded = playlistMenuExpanded,
+          onDismissRequest = { playlistMenuExpanded = false },
+          containerColor = liquidGlassMenuContainerColor(),
+          shadowElevation = 12.dp,
+        ) {
+          playlists.forEach { playlist ->
+            val alreadyIn = playlist.tracks.any { it.videoId == track.videoId }
+            DropdownMenuItem(
+              text = {
+                Text(
+                  if (alreadyIn) "${playlist.name} ✓" else playlist.name,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              },
+              leadingIcon = {
+                Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null)
+              },
+              onClick = {
+                playlistMenuExpanded = false
+                onAddToPlaylist(playlist.id)
+              },
+            )
+          }
+          DropdownMenuItem(
+            text = { Text("Nueva playlist…") },
+            leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+            onClick = {
+              playlistMenuExpanded = false
+              showCreatePlaylistDialog = true
             },
           )
         }

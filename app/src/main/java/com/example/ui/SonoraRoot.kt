@@ -17,10 +17,12 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -47,6 +49,7 @@ import com.example.ui.components.MiniPlayerBar
 import com.example.ui.components.PersistentYouTubeStageHost
 import com.example.ui.components.rememberArtworkTint
 import com.example.ui.screens.CacheScreen
+import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
@@ -58,6 +61,7 @@ enum class SonoraTab(
 ) {
   EXPLORE("Explorar", Icons.Rounded.Explore, Icons.Outlined.Explore),
   SEARCH("Buscar", Icons.Rounded.Search, Icons.Outlined.Search),
+  LIBRARY("Biblioteca", Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic),
   CACHE("Descargas", Icons.Rounded.Download, Icons.Outlined.Download),
   SETTINGS("Ajustes", Icons.Rounded.Settings, Icons.Outlined.Settings),
 }
@@ -67,6 +71,7 @@ fun SonoraAppRoot(viewModel: SonoraViewModel) {
   val settings by viewModel.settingsState.collectAsStateWithLifecycle()
   val cachedEntries by viewModel.cachedTracksState.collectAsStateWithLifecycle()
   val downloads by viewModel.downloadsState.collectAsStateWithLifecycle()
+  val library by viewModel.libraryState.collectAsStateWithLifecycle()
   val exploreState by viewModel.exploreState.collectAsStateWithLifecycle()
   val searchState by viewModel.searchState.collectAsStateWithLifecycle()
   val playerState by viewModel.playerState.collectAsStateWithLifecycle()
@@ -181,6 +186,10 @@ fun SonoraAppRoot(viewModel: SonoraViewModel) {
                     onAddToQueue = viewModel::addToQueue,
                     downloads = downloads,
                     onDownloadTrack = viewModel::downloadTrack,
+                    library = library,
+                    onToggleFavorite = viewModel::toggleFavorite,
+                    onAddTrackToPlaylist = viewModel::addTrackToPlaylist,
+                    onCreatePlaylistWithTrack = viewModel::createPlaylistWithTrack,
                     onOpenSearch = { selectedTab = SonoraTab.SEARCH },
                     bottomContentPadding = contentPadding,
                   )
@@ -194,6 +203,27 @@ fun SonoraAppRoot(viewModel: SonoraViewModel) {
                     onClearSessionQueries = viewModel::clearSessionQueries,
                     onPlayTrack = viewModel::playTrack,
                     onAddToQueue = viewModel::addToQueue,
+                    downloads = downloads,
+                    onDownloadTrack = viewModel::downloadTrack,
+                    library = library,
+                    onToggleFavorite = viewModel::toggleFavorite,
+                    onAddTrackToPlaylist = viewModel::addTrackToPlaylist,
+                    onCreatePlaylistWithTrack = viewModel::createPlaylistWithTrack,
+                    bottomContentPadding = contentPadding,
+                  )
+                SonoraTab.LIBRARY ->
+                  LibraryScreen(
+                    library = library,
+                    playerState = playerState,
+                    onPlayTrack = viewModel::playTrack,
+                    onAddToQueue = viewModel::addToQueue,
+                    onToggleFavorite = viewModel::toggleFavorite,
+                    onCreatePlaylist = viewModel::createPlaylist,
+                    onRenamePlaylist = viewModel::renamePlaylist,
+                    onDeletePlaylist = viewModel::deletePlaylist,
+                    onAddTrackToPlaylist = viewModel::addTrackToPlaylist,
+                    onCreatePlaylistWithTrack = viewModel::createPlaylistWithTrack,
+                    onRemoveTrackFromPlaylist = viewModel::removeTrackFromPlaylist,
                     downloads = downloads,
                     onDownloadTrack = viewModel::downloadTrack,
                     bottomContentPadding = contentPadding,

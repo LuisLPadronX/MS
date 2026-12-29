@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.downloads.DownloadEntry
+import com.example.data.library.LibraryState
 import com.example.data.model.MusicTrack
 import com.example.ui.DEFAULT_GENRES
 import com.example.ui.ExploreUiState
@@ -60,6 +61,10 @@ fun ExploreScreen(
   onAddToQueue: (MusicTrack) -> Unit,
   downloads: List<DownloadEntry> = emptyList(),
   onDownloadTrack: (MusicTrack) -> Unit = {},
+  library: LibraryState = LibraryState(),
+  onToggleFavorite: (MusicTrack) -> Unit = {},
+  onAddTrackToPlaylist: (MusicTrack, String) -> Unit = { _, _ -> },
+  onCreatePlaylistWithTrack: (MusicTrack, String) -> Unit = { _, _ -> },
   onOpenSearch: () -> Unit,
   bottomContentPadding: PaddingValues,
 ) {
@@ -258,6 +263,13 @@ fun ExploreScreen(
             onAddToQueue = { onAddToQueue(track) },
             downloadStatus = downloads.firstOrNull { it.track.videoId == track.videoId }?.status,
             onDownloadClick = { onDownloadTrack(track) },
+            isFavorite = library.isFavorite(track.videoId),
+            onToggleFavorite = { onToggleFavorite(track) },
+            playlists = library.playlists,
+            onAddToPlaylist = { playlistId -> onAddTrackToPlaylist(track, playlistId) },
+            onCreatePlaylistWithTrack = { playlistName ->
+              onCreatePlaylistWithTrack(track, playlistName)
+            },
             modifier = Modifier.padding(horizontal = 20.dp),
           )
         }

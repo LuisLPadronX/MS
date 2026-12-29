@@ -12,6 +12,8 @@ import com.example.data.lyrics.LyricsRepository
 import com.example.data.cache.CachedTrackEntry
 import com.example.data.downloads.DownloadEntry
 import com.example.data.downloads.DownloadManager
+import com.example.data.library.LibraryRepository
+import com.example.data.library.LibraryState
 import com.example.data.model.AudioQuality
 import com.example.data.model.MusicTrack
 import com.example.data.model.ThemeMode
@@ -126,6 +128,11 @@ class SonoraViewModel(
   private val downloadManager: DownloadManager = PlaybackBridge.downloadManager(appContext)
 
   val downloadsState: StateFlow<List<DownloadEntry>> = downloadManager.downloads
+
+  // Local library (favorites + playlists): private on-device JSON, no sync.
+  private val libraryRepository = LibraryRepository(appContext)
+
+  val libraryState: StateFlow<LibraryState> = libraryRepository.state
 
   private val _exploreState = MutableStateFlow(ExploreUiState())
   val exploreState: StateFlow<ExploreUiState> = _exploreState.asStateFlow()
@@ -387,6 +394,57 @@ class SonoraViewModel(
     }
     downloadManager.enqueueAll(pending)
     showMessage("Descargando ${pending.size} pistas…")
+  }
+
+  fun toggleFavorite(track: MusicTrack) {
+    val nowFavorite = libraryRepository.toggleFavorite(track)
+    showMessage(
+      if (nowFavorite) "Añadida a favoritos: ${track.title}"
+      else "Quitada de favoritos: ${track.title}"
+    )
+  }
+
+  fun createPlaylist(name: String) {
+    val playlist = libraryRepository.createPlaylist(name)
+    showMessage(
+      if (playlist != null) "Playlist creada: ${playlist.name}"
+      else "Ponle un nombre a la playlist."
+    )
+  }
+
+  fun createPlaylistWithTrack(track: MusicTrack, name: String) {
+    val playlist = libraryRepository.createPlaylist(name, initialTrack = track)
+    showMessage(
+      if (playlist != null) "Playlist creada con la pista: ${playlist.name}"
+      else "Ponle un nombre a la playlist."
+    )
+  }
+
+  fun renamePlaylist(playlistId: String, name: String) {
+    libraryRepository.renamePlaylist(playlistId, name)
+    showMessage("Playlist renombrada")
+  }
+
+  fun deletePlaylist(playlistId: String) {
+    libraryRepository.deletePlaylist(playlistId)
+    showMessage("Playlist eliminada")
+  }
+
+  fun addTrackToPlaylist(track: MusicTrack, playlistId: String) {
+    val playlistName = libraryState.value.playlistById(playlistId)?.name
+    val added = libraryRepository.addTrackToPlaylist(playlistId, track)
+    showMessage(
+      when {
+        playlistName == null -> "Esa playlist ya no existe."
+        added -> "Añadida a «$playlistName»: ${track.title}"
+        else -> "Ya está en «$playlistName»."
+      }
+    )
+  }
+
+  fun removeTrackFromPlaylist(playlistId: String, videoId: String) {
+    libraryRepository.removeTrackFromPlaylist(playlistId, videoId)
+    showMessage("Pista quitada de la playlist")
   }
 
   fun cancelDownload(videoId: String) = downloadManager.cancel(videoId)

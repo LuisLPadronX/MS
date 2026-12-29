@@ -42,6 +42,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.downloads.DownloadEntry
+import com.example.data.library.LibraryState
 import com.example.data.model.MusicTrack
 import com.example.ui.PlayerUiState
 import com.example.ui.SearchUiState
@@ -75,6 +76,10 @@ fun SearchScreen(
   onAddToQueue: (MusicTrack) -> Unit,
   downloads: List<DownloadEntry> = emptyList(),
   onDownloadTrack: (MusicTrack) -> Unit = {},
+  library: LibraryState = LibraryState(),
+  onToggleFavorite: (MusicTrack) -> Unit = {},
+  onAddTrackToPlaylist: (MusicTrack, String) -> Unit = { _, _ -> },
+  onCreatePlaylistWithTrack: (MusicTrack, String) -> Unit = { _, _ -> },
   bottomContentPadding: PaddingValues,
 ) {
   val keyboardController = LocalSoftwareKeyboardController.current
@@ -297,6 +302,13 @@ fun SearchScreen(
               onAddToQueue = { onAddToQueue(track) },
             downloadStatus = downloads.firstOrNull { it.track.videoId == track.videoId }?.status,
             onDownloadClick = { onDownloadTrack(track) },
+            isFavorite = library.isFavorite(track.videoId),
+            onToggleFavorite = { onToggleFavorite(track) },
+            playlists = library.playlists,
+            onAddToPlaylist = { playlistId -> onAddTrackToPlaylist(track, playlistId) },
+            onCreatePlaylistWithTrack = { playlistName ->
+              onCreatePlaylistWithTrack(track, playlistName)
+            },
             )
           }
         }
