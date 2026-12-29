@@ -432,7 +432,7 @@ fun SettingsScreen(
 
           Text(
             text =
-              "1. Prohibición de descarga y guardado manual: Como respeto a los creadores y a la plataforma de origen, esta aplicación prohíbe descargar, exportar o guardar manualmente canciones, playlists o favoritos. Únicamente mantiene una caché temporal automática dentro de la app para pistas reproducidas 3 o más veces, destinada solo a una escucha continua y sin conexión.",
+              "1. Uso privado y sin exportación: las descargas, la caché, los favoritos y las playlists se guardan únicamente dentro de la app, en el almacenamiento privado de este dispositivo, para tu escucha personal sin conexión. La aplicación no exporta, comparte ni distribuye ese contenido.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface,
           )
