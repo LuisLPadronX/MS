@@ -1,12 +1,17 @@
 package com.example.ui.theme
 
+import android.os.Build
+
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.data.model.ThemeMode
 
@@ -97,8 +102,17 @@ fun SonoraTheme(
   content: @Composable () -> Unit,
 ) {
   val darkTheme = resolveDarkTheme(themeMode)
+  val context = LocalContext.current
+  // SYSTEM is labelled "Automático (Material You)": use the real dynamic
+  // palette on Android 12+ instead of silently falling back to the fixed one.
   val colorScheme =
-    if (darkTheme) SonoraFallbackDarkColorScheme else SonoraFallbackLightColorScheme
+    if (themeMode == ThemeMode.SYSTEM && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else if (darkTheme) {
+      SonoraFallbackDarkColorScheme
+    } else {
+      SonoraFallbackLightColorScheme
+    }
 
   MaterialTheme(
     colorScheme = colorScheme,
