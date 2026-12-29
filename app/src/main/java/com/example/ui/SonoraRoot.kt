@@ -69,6 +69,7 @@ fun SonoraAppRoot(viewModel: SonoraViewModel) {
   val exploreState by viewModel.exploreState.collectAsStateWithLifecycle()
   val searchState by viewModel.searchState.collectAsStateWithLifecycle()
   val playerState by viewModel.playerState.collectAsStateWithLifecycle()
+  val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
   val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
 
   // One extraction per track, shared by backdrop, mini-player and deck.
@@ -226,6 +227,9 @@ fun SonoraAppRoot(viewModel: SonoraViewModel) {
         onVideoModeChanged = viewModel::setVideoMode,
         onSelectQueueIndex = viewModel::playQueueIndex,
         onRemoveQueueIndex = viewModel::removeFromQueue,
+        lyricsState = lyricsState,
+        onRetryLyrics = viewModel::retryLyrics,
+        onLyricsRequested = viewModel::ensureLyricsLoaded,
         tint = artworkTint,
       )
     }

@@ -7,6 +7,8 @@ import com.google.common.util.concurrent.ListenableFuture
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.cache.AudioCacheManager
+import com.example.data.lyrics.LyricsDoc
+import com.example.data.lyrics.LyricsRepository
 import com.example.data.cache.CachedTrackEntry
 import com.example.data.model.AudioQuality
 import com.example.data.model.MusicTrack
@@ -59,6 +61,15 @@ data class PlayerUiState(
  * of conflating it with the previous one.
  */
 data class SnackbarMessage(val text: String, val id: Long)
+
+/** Lyrics for the current track, loaded in the background on every play. */
+sealed interface LyricsUiState {
+  data object Idle : LyricsUiState
+  data class Loading(val videoId: String) : LyricsUiState
+  data class Ready(val videoId: String, val doc: LyricsDoc) : LyricsUiState
+  data class NotFound(val videoId: String) : LyricsUiState
+  data class Error(val videoId: String) : LyricsUiState
+}
 
 data class ExploreUiState(
   val selectedGenre: MusicGenre = DEFAULT_GENRES.first(),
@@ -131,6 +142,12 @@ class SonoraViewModel(
   private var consecutiveRestrictedErrors = 0
   private var exploreJob: Job? = null
   private var searchJob: Job? = null
+  private var lyricsJob: Job? = null
+
+  private val lyricsRepository = LyricsRepository(appContext)
+
+  private val _lyricsState = MutableStateFlow<LyricsUiState>(LyricsUiState.Idle)
+  val lyricsState: StateFlow<LyricsUiState> = _lyricsState.asStateFlow()
 
   /**
    * Engine owned by PlaybackService via PlaybackBridge (Fase 2B). The UI
@@ -425,6 +442,10 @@ class SonoraViewModel(
         playerError = null,
       )
     }
+    // Lyrics are fetched on demand when the panel opens, not on every
+    // play: title/artist only leave the device if the user asks for them.
+    lyricsJob?.cancel()
+    _lyricsState.value = LyricsUiState.Idle
     PlaybackBridge.startService(appContext)
     playerEngine.loadTrack(
       videoId = track.videoId,
@@ -435,6 +456,49 @@ class SonoraViewModel(
       artist = track.artist,
       artworkUrl = track.highResThumbnailUrl,
     )
+  }
+
+  /**
+   * Fetches synced lyrics for [track] without blocking playback. A new
+   * track cancels the previous fetch, and results only land if the track
+   * is still current, so a slow answer never paints over the next song.
+   */
+  private fun loadLyrics(track: MusicTrack) {
+    lyricsJob?.cancel()
+    _lyricsState.value = LyricsUiState.Loading(track.videoId)
+    lyricsJob =
+      viewModelScope.launch {
+        lyricsRepository.fetchLyrics(track)
+          .onSuccess { doc ->
+            if (_playerState.value.currentTrack?.videoId != track.videoId) return@onSuccess
+            _lyricsState.value =
+              if (doc == null) LyricsUiState.NotFound(track.videoId)
+              else LyricsUiState.Ready(track.videoId, doc)
+          }
+          .onFailure {
+            if (_playerState.value.currentTrack?.videoId == track.videoId) {
+              _lyricsState.value = LyricsUiState.Error(track.videoId)
+            }
+          }
+      }
+  }
+
+  fun retryLyrics() {
+    _playerState.value.currentTrack?.let { loadLyrics(it) }
+  }
+
+  /** Called when the lyrics panel opens; no-op if already loaded/loading. */
+  fun ensureLyricsLoaded() {
+    val track = _playerState.value.currentTrack ?: return
+    val state = _lyricsState.value
+    val alreadyForTrack =
+      when (state) {
+        is LyricsUiState.Loading -> state.videoId == track.videoId
+        is LyricsUiState.Ready -> state.videoId == track.videoId
+        is LyricsUiState.NotFound -> state.videoId == track.videoId
+        else -> false
+      }
+    if (!alreadyForTrack) loadLyrics(track)
   }
 
   fun togglePlayPause() {

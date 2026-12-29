@@ -39,6 +39,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.Pause
@@ -57,6 +58,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -86,6 +88,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.MusicTrack
 import com.example.player.YouTubePlayerEngine
+import com.example.ui.LyricsUiState
 import com.example.ui.PlayerUiState
 import com.example.ui.RepeatMode
 import kotlin.math.roundToInt
@@ -239,11 +242,20 @@ fun PersistentYouTubeStageHost(
   onVideoModeChanged: (Boolean) -> Unit,
   onSelectQueueIndex: (Int) -> Unit,
   onRemoveQueueIndex: (Int) -> Unit,
+  lyricsState: LyricsUiState = LyricsUiState.Idle,
+  onRetryLyrics: () -> Unit = {},
+  onLyricsRequested: () -> Unit = {},
   tint: Color? = null,
 ) {
   val context = LocalContext.current
   val density = LocalDensity.current
   var showQueueSheet by remember { mutableStateOf(false) }
+  var showLyrics by remember { mutableStateOf(false) }
+  // Fetch on demand: opening the panel (or changing track with it open)
+  // is what sends title/artist/duration to the lyrics source.
+  LaunchedEffect(showLyrics, state.currentTrack?.videoId) {
+    if (showLyrics) onLyricsRequested()
+  }
   var stageOffset by remember { mutableStateOf(IntOffset.Zero) }
   var stageSize by remember { mutableStateOf(IntSize.Zero) }
 
@@ -392,14 +404,29 @@ fun PersistentYouTubeStageHost(
           Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             LiquidGlassChip(
               label = "Carátula",
-              selected = !state.isVideoMode,
-              onClick = { onVideoModeChanged(false) },
+              selected = !state.isVideoMode && !showLyrics,
+              onClick = {
+                showLyrics = false
+                onVideoModeChanged(false)
+              },
               leadingIcon = Icons.Rounded.MusicNote,
+            )
+            LiquidGlassChip(
+              label = "Letra",
+              selected = showLyrics && !state.isVideoMode,
+              onClick = {
+                showLyrics = true
+                if (state.isVideoMode) onVideoModeChanged(false)
+              },
+              leadingIcon = Icons.Rounded.Lyrics,
             )
             LiquidGlassChip(
               label = "Video",
               selected = state.isVideoMode,
-              onClick = { onVideoModeChanged(true) },
+              onClick = {
+                showLyrics = false
+                onVideoModeChanged(true)
+              },
               leadingIcon = Icons.Rounded.OndemandVideo,
             )
           }
@@ -424,7 +451,9 @@ fun PersistentYouTubeStageHost(
             modifier =
               Modifier.fillMaxWidth()
                 .then(
-                  if (state.isVideoMode) {
+                  if (showLyrics && !state.isVideoMode) {
+                    Modifier.widthIn(max = 420.dp).height(340.dp)
+                  } else if (state.isVideoMode) {
                     Modifier.aspectRatio(16f / 9f).onGloballyPositioned { coords ->
                       val pos = coords.positionInRoot()
                       stageOffset = IntOffset(pos.x.roundToInt(), pos.y.roundToInt())
@@ -440,7 +469,16 @@ fun PersistentYouTubeStageHost(
                   }
                 ),
           ) {
-            if (!state.isVideoMode) {
+            if (showLyrics && !state.isVideoMode) {
+              LyricsPanel(
+                state = lyricsState,
+                positionSeconds = state.positionSeconds,
+                tint = tint,
+                onSeekTo = onSeekTo,
+                onRetry = onRetryLyrics,
+                modifier = Modifier.fillMaxSize().padding(4.dp).clip(RoundedCornerShape(24.dp)),
+              )
+            } else if (!state.isVideoMode) {
               AsyncImage(
                 model = track.highResThumbnailUrl,
                 contentDescription = track.title,
