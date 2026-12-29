@@ -189,7 +189,10 @@ class YouTubePlayerEngine(
           val vid = activeVideoId ?: return
           Log.w(TAG, "ExoPlayer error (${error.errorCodeName}) for $vid", error)
           stopNativePlayer()
-          if (!useWebVideoMode) {
+          if (useWebVideoMode) {
+            onPlaybackStateChanged(false, false)
+            onPlaybackError("No se pudo reproducir esta pista.", false)
+          } else {
             val nextCandidate = pendingWatchCandidates.firstOrNull()
             if (nextCandidate != null) {
               pendingWatchCandidates = pendingWatchCandidates.drop(1)
@@ -255,11 +258,7 @@ class YouTubePlayerEngine(
               request: WebResourceRequest?,
             ): Boolean {
               val host = request?.url?.host.orEmpty()
-              return !(host.endsWith("youtube.com") ||
-                host.endsWith("youtu.be") ||
-                host.endsWith("googlevideo.com") ||
-                host.endsWith("ytimg.com") ||
-                host.endsWith("google.com"))
+              return !isAllowedWebHost(host)
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -468,7 +467,7 @@ class YouTubePlayerEngine(
     pendingSeekSec = startAtSeconds
     onWebStageActiveChanged(false)
     onPlaybackStateChanged(false, true)
-    Log.i(TAG, "Starting ExoPlayer via ${confirmStream.sourceLabel} ($playbackUri) for $videoId")
+    Log.i(TAG, "Starting ExoPlayer via ${confirmStream.sourceLabel} for $videoId")
 
     mainHandler.post {
       if (activeVideoId != videoId || !activeModeIsNative) return@post
@@ -683,6 +682,21 @@ class YouTubePlayerEngine(
 
   companion object {
     private const val TAG = "YouTubePlayerEngine"
+
+    private val ALLOWED_WEB_HOSTS =
+      listOf("youtube.com", "youtu.be", "googlevideo.com", "ytimg.com", "accounts.google.com")
+
+    /**
+     * Exact host or true subdomain only. A plain endsWith("youtube.com") would also
+     * accept look-alike domains such as fakeyoutube.com, which must never receive
+     * the JavaScript bridge.
+     */
+    internal fun isAllowedWebHost(host: String): Boolean {
+      val normalized = host.lowercase().trimEnd('.')
+      return ALLOWED_WEB_HOSTS.any { domain ->
+        normalized == domain || normalized.endsWith(".$domain")
+      }
+    }
     private const val MOBILE_CHROME_UA =
       "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
 
